@@ -157,7 +157,7 @@ PredictOutcome PredictStage(const py::object& self, const Model& model,
     }
     Check(scorer.Bind(model, *comparisons, session.store(), score, &error,
                       fuzzy_tf ? &balls : nullptr),
-          "predict: " + error);
+          "predict: ", error);
     if (verbose) {
         std::ostringstream plan_text;
         PrintPredictPlan(session.store(), plan, *comparisons, scorer, options,

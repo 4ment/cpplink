@@ -14,6 +14,13 @@
 // frame in it. `called_from_lib` ignores the interceptors those libraries call
 // and nothing else: every access cpplink's own instrumented code makes is still
 // checked.
+//
+// Arrow 26 bundles mimalloc, and its process-init once-guard (`_mi_once`, a
+// global in libarrow) is unlocked by the dynamic loader while libarrow's static
+// initialisers run, before any test does. TSan reads that as an unlock of an
+// unlocked mutex. The stack cannot be unwound through the uninstrumented library,
+// so its top frame is ld.so and `called_from_lib` never matches; a `mutex`
+// suppression matches the report's location instead, which names the global.
 
 // GCC announces the sanitizer with a macro, clang through __has_feature.
 #if defined(__SANITIZE_THREAD__)
@@ -28,7 +35,8 @@
 
 extern "C" const char* __tsan_default_suppressions() {
     return "called_from_lib:libarrow\n"
-           "called_from_lib:libparquet\n";
+           "called_from_lib:libparquet\n"
+           "mutex:_mi_once\n";
 }
 
 #endif

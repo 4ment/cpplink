@@ -209,7 +209,7 @@ Explanation ExplainStage(Session& session, uint64_t row_a, uint64_t row_b,
         std::string error;
         Check(scorer.Bind(model, comparisons, store, score, &error,
                           fuzzy_tf ? &balls : nullptr),
-              "explain: " + error);
+              "explain: ", error);
         result.scored = true;
         result.waterfall =
             BuildPairWaterfall(store, comparisons, scorer, row_a, row_b, &model);
