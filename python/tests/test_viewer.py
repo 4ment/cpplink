@@ -147,6 +147,51 @@ def test_cluster_holds_its_members_and_edges(run: Run, viewer: Viewer) -> None:
     assert viewer.cluster("no-such-cluster") is None
 
 
+def test_an_integer_id_column_is_read_as_text(run: Run) -> None:
+    """A data file may hold its ids as integers while the cluster file and the
+    predictions name them as text; a cluster must still open with its edges."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    def number(column):
+        return pc.cast(pc.utf8_slice_codeunits(column, 1), pa.int64())
+
+    root = run.root / "integer_ids"
+    root.mkdir()
+    data = pq.read_table(run.sample.parquet)
+    data = data.set_column(0, data.schema.names[0], number(data.column(0)))
+    pq.write_table(data, root / "data.parquet")
+    edges = pq.read_table(run.sample.predictions)
+    for name in ("id_a", "id_b"):
+        at = edges.schema.get_field_index(name)
+        edges = edges.set_column(at, name, pc.cast(number(edges[name]), pa.string()))
+    pq.write_table(edges, root / "predictions.parquet")
+    written = {uid[1:]: cid[1:] for uid, cid in run.written_clusters().items()}
+    sizes = defaultdict(int)
+    for cid in written.values():
+        sizes[cid] += 1
+    with open(root / "clusters.csv", "w") as handle:
+        handle.write("unique_id,cluster_id,cluster_size\n")
+        for uid, cid in written.items():
+            handle.write(f"{uid},{cid},{sizes[cid]}\n")
+    viewer = Viewer.open(
+        Options(
+            data=[str(root / "data.parquet")],
+            schema=str(run.sample.schema_path),
+            clusters=str(root / "clusters.csv"),
+            predictions=str(root / "predictions.parquet"),
+            cache=str(root / "cache.duckdb"),
+        ),
+        log=lambda _: None,
+    )
+    largest = max(sizes, key=sizes.get)
+    cluster = viewer.cluster(largest)
+    assert {r["id"] for r in cluster["rows"]} == {
+        u for u, c in written.items() if c == largest
+    }
+    assert cluster["edge_count"] == len(cluster["edges"]) >= sizes[largest] - 1
+
+
 def test_pair_is_the_scorer_ledger_read_back(run: Run, viewer: Viewer) -> None:
     table = pq.read_table(
         run.sample.predictions, columns=["id_a", "id_b", "match_weight"]

@@ -320,8 +320,22 @@ async function api(path, params) {
     const url = new URL(path, location.href);
     for (const [k, v] of Object.entries(params || {})) url.searchParams.set(k, v);
     const answer = await fetch(url);
-    if (!answer.ok) throw new Error(await answer.text());
+    // A cluster or pair this run does not hold, such as one an address kept
+    // from an earlier run names, is an answer, not a failure: the caller says so.
+    if (answer.status === 404) return null;
+    if (!answer.ok) {
+        const text = await answer.text();
+        let reason = text;
+        try { reason = JSON.parse(text).error || text; } catch (e) {}
+        throw new Error(reason);
+    }
     return answer.json();
+}
+
+// What the pane says when the server could not answer, so it never sits on
+// "Loading" after a request that failed.
+function failure(e) {
+    return `<div class="empty-state">The server could not answer: ${esc(e.message || e)}</div>`;
 }
 
 // Per-column distinct values and the commonest one, over whatever rows are in
@@ -798,7 +812,13 @@ async function select(id, opts) {
     renderList();
     remember();
     d.innerHTML = '<div class="empty-state">Loading&hellip;</div>';
-    const c = await detail(id);
+    let c;
+    try {
+        c = await detail(id);
+    } catch (e) {
+        if (current === id) d.innerHTML = failure(e);
+        return;
+    }
     if (current !== id) return;
     if (!c) { d.innerHTML = `<div class="empty-state">No cluster ${esc(id)}.</div>`; return; }
     const view = summarise(c);
@@ -1051,7 +1071,13 @@ async function pickPair(a, b) {
     const box = $('#pairbox');
     box.innerHTML = '<div class="empty-state">Loading&hellip;</div>';
     const cluster = current;
-    const p = await pairDetail(a, b);
+    let p;
+    try {
+        p = await pairDetail(a, b);
+    } catch (e) {
+        if (current === cluster && pick && pick.a === a && pick.b === b) box.innerHTML = failure(e);
+        return;
+    }
     if (current !== cluster || !pick || pick.a !== a || pick.b !== b) return;
     if (!p || !p.rows[0] || !p.rows[1]) {
         box.innerHTML = `<div class="empty-state">No prediction ${esc(a)} &middot; ${esc(b)}.</div>`;
