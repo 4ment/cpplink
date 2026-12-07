@@ -24,7 +24,7 @@ import pyarrow.parquet as pq
 from .inputs import EDGE_DTYPE, EDGE_MAGIC, read_truth, schema_columns
 
 EDGE_CHUNK = 1 << 20
-CACHE_VERSION = 8
+CACHE_VERSION = 9
 
 
 @dataclass
@@ -350,12 +350,15 @@ def build(conn, opts, id_column, columns, say):
     # carry.
     parts, offset = [], 0
     for path in files:
+        # The id is text everywhere else in the cache (members, predictions,
+        # truth), so a file holding it as an integer is cast on the way in.
+        uid = f"CAST(d.{quoted(id_column)} AS VARCHAR)"
         parts.append(f"""
-            SELECT m.cluster_id, d.{quoted(id_column)} AS uid, {picked},
-                   lower(concat_ws(' ', d.{quoted(id_column)}, {picked})) AS text,
+            SELECT m.cluster_id, {uid} AS uid, {picked},
+                   lower(concat_ws(' ', {uid}, {picked})) AS text,
                    {offset} + file_row_number AS rid
             FROM read_parquet('{path}', file_row_number = true) d
-            JOIN members m ON m.uid = d.{quoted(id_column)}""")
+            JOIN members m ON m.uid = {uid}""")
         offset += pq.ParquetFile(path).metadata.num_rows
     conn.execute("CREATE TABLE records AS " + " UNION ALL ".join(parts))
 

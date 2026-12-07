@@ -39,6 +39,7 @@ import json
 import os
 import sys
 import threading
+import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -398,6 +399,8 @@ def handler_for(viewer, page):
             except BrokenPipeError:
                 pass
             except Exception as trouble:  # a bad query should not kill the server
+                print(f"error answering {self.path}:", file=sys.stderr)
+                traceback.print_exc()
                 self.send_json({"error": str(trouble)}, 500)
 
     return Handler
