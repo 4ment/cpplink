@@ -224,7 +224,7 @@ An optional `"label"` overrides the generated description in reports:
 `percentage_within` is splink's percentage difference: the gap over the larger of the two magnitudes, strictly below the threshold, for an amount whose tolerance scales with its size.
 `exact` on a `double` is equality to the last digit.
 
-Three more optional fields apply to one level type each, and `partial_date` has a required one of its own, [`match`](#dates-with-unknown-parts-partial_date).
+Four more optional fields apply to one level type each, and `partial_date` has a required one of its own, [`match`](#dates-with-unknown-parts-partial_date).
 
 #### `direction` on `date_within`
 
@@ -248,6 +248,17 @@ See [Linking two files](../linking.md).
 The default, `true`, scores the null level by its own learned \(m\) and \(u\) like any other level.
 It applies wherever the schema scores a pair (`predict`, `explain`, `rescore`, `search`), and the run's `--uninformative-null NAME` and `--uninformative-nulls` can add comparisons to it but never take one away.
 [Missing values](../comparisons.md#a-null-level-as-evidence-or-as-nothing) says when each reading is right and what each is worth.
+
+#### `both` on `null`
+
+```json
+{"type": "null", "both": true}, {"type": "null"}
+```
+
+`true` fires only where both records lack the field, and the plain `null` level that must follow it then takes the pairs where one does.
+It must be the comparison's first level, and the two must agree on `informative`.
+Where missingness belongs to the person, missing on both sides is evidence for a match and missing on one is evidence against, and a single `null` level averages the two.
+[Missing on one side or on both](../comparisons.md#missing-on-one-side-or-on-both) measures it.
 
 #### `column` on a level of a comparison over several string columns
 

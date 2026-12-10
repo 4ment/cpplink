@@ -960,12 +960,13 @@ bool RewriteSchema(const std::string& text, const LevelsReport& report,
         }
         nlohmann::json& target = root["comparisons"][item.comparison];
         nlohmann::json levels = nlohmann::json::array();
-        // The null level is not a threshold question, so it is carried over rather
-        // than proposed.
-        if (target.contains("levels") && target["levels"].is_array() &&
-            !target["levels"].empty() &&
-            target["levels"][0].value("type", "") == std::string("null")) {
-            levels.push_back(target["levels"][0]);
+        // A null level is not a threshold question, so it is carried over rather
+        // than proposed: one, or a null on both sides and the plain one under it.
+        if (target.contains("levels") && target["levels"].is_array()) {
+            for (const auto& level : target["levels"]) {
+                if (level.value("type", "") != std::string("null")) break;
+                levels.push_back(level);
+            }
         }
         for (const ProposedLevel& level : item.best) {
             nlohmann::json entry;

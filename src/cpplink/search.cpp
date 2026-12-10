@@ -183,12 +183,20 @@ void Walk(uint32_t values, unsigned threads, Body&& body) {
     for (std::thread& worker : workers) worker.join();
 }
 
-// The level index of the comparison's null level, or -1 where it declares none.
+// The level index of the comparison's plain null level, the one a row missing
+// the value takes against a query holding it, or -1 where it declares none.
 int NullLevel(const BoundComparison& bound) {
     for (size_t i = 0; i < bound.spec->levels.size(); ++i) {
-        if (bound.spec->levels[i].type == LevelType::kNull) return static_cast<int>(i);
+        const LevelSpec& level = bound.spec->levels[i];
+        if (level.type == LevelType::kNull && !level.both) return static_cast<int>(i);
     }
     return -1;
+}
+
+// Whether the comparison opens with a null level on both sides.
+bool HasBothNull(const BoundComparison& bound) {
+    const LevelSpec& first = bound.spec->levels.front();
+    return first.type == LevelType::kNull && first.both;
 }
 
 }  // namespace
@@ -431,6 +439,14 @@ void Searcher::BuildPlans(SearchReport* report) {
         Plan& plan = plans_[c];
         plan.shift = bound.shift;
         const int null_level = NullLevel(bound);
+        // A query missing a value the comparison splits by side is no constant:
+        // a row missing it too lands on the null on both sides, a row holding it
+        // on the plain one. The pair path answers that for two loads a row.
+        if (HasBothNull(bound) && comparisons_->IsNullValue(c, query_row_)) {
+            plan.kind = Plan::Kind::kEvaluate;
+            ++report->evaluated;
+            continue;
+        }
         // A comparison the query says nothing about is the same level for every
         // row, whatever its shape: the null level is the first the walk reaches
         // and it fires on the query's side alone. That is most of a query, since

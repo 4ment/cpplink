@@ -226,7 +226,7 @@ std::string LevelSpec::Describe() const {
     if (!label.empty()) return label;
     switch (type) {
         case LevelType::kNull:
-            return "null";
+            return both ? "null on both" : "null";
         case LevelType::kExact:
             return "exact";
         case LevelType::kLevenshtein:
@@ -719,6 +719,19 @@ bool ParseComparisons(const nlohmann::json& root, Schema* schema, std::string* e
                 }
                 level.informative = entry["informative"].get<bool>();
             }
+            if (entry.contains("both")) {
+                if (level.type != LevelType::kNull) {
+                    *error = "comparison \"" + comparison.name + "\" level \"" +
+                             type_name + "\" has \"both\", which only a null level takes";
+                    return false;
+                }
+                if (!entry["both"].is_boolean()) {
+                    *error = "comparison \"" + comparison.name +
+                             "\" level \"null\" has a \"both\" that is not true or false";
+                    return false;
+                }
+                level.both = entry["both"].get<bool>();
+            }
             if (entry.contains("label") && entry["label"].is_string()) {
                 level.label = entry["label"].get<std::string>();
             }
@@ -761,6 +774,32 @@ bool ParseComparisons(const nlohmann::json& root, Schema* schema, std::string* e
                 *error = "comparison \"" + comparison.name +
                          "\" has an \"else\" level before the end; levels after it "
                          "can never fire";
+                return false;
+            }
+        }
+
+        // A null level on both sides is the first level and a plain null level is
+        // the second, which takes the pairs where one side alone is missing. Below
+        // anything else it could be pre-empted, and with no plain null under it a
+        // pair missing one side would fall to the value levels and read as a
+        // disagreement. The two share one reading of missingness, informative or
+        // not, since the scorer conditions on the field being present on both.
+        for (size_t i = 0; i < comparison.levels.size(); ++i) {
+            const LevelSpec& level = comparison.levels[i];
+            if (level.type != LevelType::kNull || !level.both) continue;
+            const bool paired = i == 0 && comparison.levels.size() > 1 &&
+                                comparison.levels[1].type == LevelType::kNull &&
+                                !comparison.levels[1].both;
+            if (!paired) {
+                *error = "comparison \"" + comparison.name +
+                         "\" has a null level on both sides that is not the first "
+                         "level followed by a plain null level";
+                return false;
+            }
+            if (level.informative != comparison.levels[1].informative) {
+                *error = "comparison \"" + comparison.name +
+                         "\" declares its two null levels with different "
+                         "\"informative\"";
                 return false;
             }
         }

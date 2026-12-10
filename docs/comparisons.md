@@ -262,6 +262,43 @@ So is a [`search`](commands/search.md) query, where a column is missing because 
 One limit.
 It acts at scoring only: EM still reads a null as evidence while it estimates, which splink does not, so the conditional rates are recovered from the model's unconditional ones rather than estimated directly.
 
+### Missing on one side or on both
+
+A `null` level fires when *either* record lacks the field, which pools two events that can carry opposite evidence.
+Where missingness belongs to the person (no driving licence, no email address), two records of one person lack the field together and rarely one without the other, while two random records often differ.
+So "missing on both" is evidence for a match and "missing on one" is evidence against, and the single level charges a pair missing the field on both sides the negative average of the two.
+A pair whose records share every field they hold and lack the same three others then scores several bits below what it should.
+
+Split the level by side with `{"type": "null", "both": true}` as the first level and the plain `null` as the second:
+
+```json
+{"name": "licence", "columns": ["licence"], "term_frequency": true,
+ "levels": [{"type": "null", "both": true}, {"type": "null"},
+            {"type": "exact"}, {"type": "else"}]}
+```
+
+The first fires only where both records lack the field and the second takes the pairs where one does.
+Both have closed-form \(u\) from the missing counts, EM estimates their \(m\) like any other level, and the data sets the sign of each: nothing assumes that missing on both is good news.
+The parser refuses a `"both"` level anywhere but first, without a plain `null` directly under it, or with an `"informative"` different from it; held uninformative, the two score 0 bits together and the other levels are read given the field is present on both sides.
+
+Measured on the alias benchmark's data with two columns added that a person holds or not (`licence` for 40% of people, `email` for 50%, each shown on 90% of the person's records), the threshold swept as above:
+
+| Absences | Null levels | Best F1 | Precision | Recall | Null bits, `licence` |
+| --- | --- | ---: | ---: | ---: | --- |
+| independent | one, as evidence | 0.9861 | 0.9954 | 0.9769 | −0.36 |
+| independent | one, uninformative | 0.9859 | 0.9934 | 0.9785 | 0 |
+| independent | split by side | **0.9883** | 0.9972 | 0.9796 | both +0.56, one −2.67 |
+| correlated | one, as evidence | 0.9826 | 0.9942 | 0.9714 | −0.56 |
+| correlated | one, uninformative | 0.9826 | 0.9941 | 0.9713 | 0 |
+| correlated | split by side | **0.9844** | 0.9967 | 0.9725 | both +0.31, one −2.39 |
+
+"Correlated" draws both absences from one latent variable, so a person lacking a licence usually lacks an email too and the two "both" bonuses are partly the same evidence counted twice; the split still wins, with precision up rather than down.
+On the bench datasets, splitting every comparison's null level changes nothing that was not already settled: `fake_1000` stays at 0.9228, `febrl3` goes 0.9992 to 0.9995, `historical_50k` 0.8678 to 0.8680 and 0.9114 to 0.9120 with `--interactions`.
+There the sign varies by column: on `historical_50k` missing on both is +4.8 bits for `first_name` and −0.9 for `dob`.
+
+The cost is one more level per comparison, which is one more bit of \(\gamma\) only where the level count crosses a power of two.
+In [`search`](commands/search.md) a query that leaves such a column out is no longer a constant, since a row missing it too lands on the level for both, and the column is evaluated row by row; a query is usually better scored with `--uninformative-nulls`, since its fields are missing because nobody typed them.
+
 The membership shape is the exception, and deliberately so.
 There a row is null only when it holds **neither** a value nor a list, because a row with a
 name and no aliases of its own is still reachable through the other row's list, and marking it

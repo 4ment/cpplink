@@ -180,6 +180,13 @@ struct LevelSpec {
     // comparison's other levels given the field is present, which is what splink
     // means by `is_null_level`. Only a null level takes it.
     bool informative = true;
+    // `"both": true` on a null level: it fires only where both rows lack the
+    // field, and a plain null level must follow it to take the pairs where one
+    // does. Where missingness belongs to the person (no licence, no email) the
+    // two are opposite evidence, common among matches and rare among them, and
+    // one level over either side charges a pair missing the field on both the
+    // negative average of the two.
+    bool both = false;
     // What a partial_date level asks. Only that level reads it.
     DateMatch date_match = DateMatch::kFull;
 

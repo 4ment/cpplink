@@ -202,31 +202,52 @@ bool ExactU(const RecordStore& store, const ComparisonSet& comparisons, size_t i
     }
 
     if (levels[level].type == LevelType::kNull) {
-        if (level != 0) return false;  // an earlier level could pre-empt it
+        // The leading null level, or the plain one under a null on both sides,
+        // which then takes what the first leaves: one side missing, not both.
+        const bool under_both =
+            level == 1 && levels[0].type == LevelType::kNull && levels[0].both;
+        if (level != 0 && !under_both)
+            return false;  // an earlier level could pre-empt it
+        // Neither side null and both sides null, as fractions of the space. A
+        // dedup run over more than one file is `--mode link-and-dedup` and reads
+        // every input's nulls, not the first input's. Over cross-input draws the
+        // counts of two different inputs multiply, which is the square of their
+        // sum less the sum of their squares.
+        double neither = 0.0;
+        double both = 0.0;
         if (!cross) {
-            // Every input's nulls, not the first input's: a dedup run over more
-            // than one file is `--mode link-and-dedup` and reads them all.
             double missing = 0.0;
             for (size_t d = 0; d < datasets; ++d) {
                 missing += static_cast<double>(nulls[d]);
             }
             const double present = records - missing;
-            *value = 1.0 - present * (present - 1.0) / space;
-            return true;
+            neither = present * (present - 1.0) / space;
+            both = missing * (missing - 1.0) / space;
+        } else {
+            double present_total = 0.0;
+            double present_squares = 0.0;
+            double missing_total = 0.0;
+            double missing_squares = 0.0;
+            for (size_t d = 0; d < datasets; ++d) {
+                const double size =
+                    static_cast<double>(store.DatasetEnd(d) - store.DatasetStart(d));
+                const double missing = static_cast<double>(nulls[d]);
+                const double present = size - missing;
+                present_total += present;
+                present_squares += present * present;
+                missing_total += missing;
+                missing_squares += missing * missing;
+            }
+            neither = (present_total * present_total - present_squares) / space;
+            both = (missing_total * missing_total - missing_squares) / space;
         }
-        // Neither side null, over cross-input draws: the present counts of two
-        // different inputs multiplied, which is the square of their sum less the
-        // sum of their squares.
-        double present_total = 0.0;
-        double present_squares = 0.0;
-        for (size_t d = 0; d < datasets; ++d) {
-            const double size =
-                static_cast<double>(store.DatasetEnd(d) - store.DatasetStart(d));
-            const double present = size - static_cast<double>(nulls[d]);
-            present_total += present;
-            present_squares += present * present;
+        if (levels[level].both) {
+            *value = both;
+        } else if (under_both) {
+            *value = 1.0 - neither - both;
+        } else {
+            *value = 1.0 - neither;
         }
-        *value = 1.0 - (present_total * present_total - present_squares) / space;
         return true;
     }
     if (levels[level].type != LevelType::kExact) return false;

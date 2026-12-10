@@ -738,6 +738,7 @@ bool ComparisonSet::LevelFires(const BoundComparison& comparison, size_t index,
     const LevelSpec& level = comparison.spec->levels[index];
     switch (level.type) {
         case LevelType::kNull:
+            if (level.both) return IsNull(comparison, a) && IsNull(comparison, b);
             return IsNull(comparison, a) || IsNull(comparison, b);
 
         case LevelType::kElse:
