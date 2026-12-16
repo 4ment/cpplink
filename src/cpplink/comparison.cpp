@@ -446,7 +446,7 @@ uint64_t ComparisonSet::SignatureBytes() const {
     return bytes;
 }
 
-bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) {
+inline bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) {
     if (comparison.strings != nullptr && comparison.lists != nullptr) {
         // A list_contains comparison reads two columns and fires in either
         // direction, so a row only makes it unevaluable when it holds neither
