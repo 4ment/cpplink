@@ -1683,8 +1683,8 @@ int RunMergeEdges(const std::vector<std::string>& args, std::ostream& out,
 
     // Binary shards name rows; only the store can turn one back into an id.
     std::unique_ptr<RecordStore> store;
-    if (!schema_path.empty()) {
-        if (!LoadIdsOnly(schema_path, data_paths, &store, err)) return 1;
+    if (!schema_path.empty() && !LoadIdsOnly(schema_path, data_paths, &store, err)) {
+        return 1;
     }
 
     std::string error;

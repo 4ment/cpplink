@@ -99,6 +99,7 @@ class BooleanFixture : public ::testing::Test {
         auto& deceased = std::get<cpplink::BooleanColumn>(store_->mutable_column(3));
 
         std::vector<uint32_t> surnames;
+        surnames.reserve(kSurnames);
         for (uint32_t i = 0; i < kSurnames; ++i) {
             surnames.push_back(surname.dict.Intern("surname" + std::to_string(i)));
         }
@@ -655,7 +656,7 @@ TEST_F(BooleanFixture, ProfileScoresTheFlagAsAScalarColumn) {
     EXPECT_EQ(flag->distinct, 2u);
     EXPECT_EQ(flag->nulls, 1u);
     // Its ceiling is the same closed form over the present rows.
-    const double present = static_cast<double>(kRecords - 1);
+    const auto present = static_cast<double>(kRecords - 1);
     double agreeing = 0.0;
     for (const uint32_t count : Flags().tf) {
         agreeing += static_cast<double>(count) * (static_cast<double>(count) - 1.0);

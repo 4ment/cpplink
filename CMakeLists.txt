@@ -121,6 +121,33 @@ if(BUILD_TESTING)
     gtest_discover_tests(cpplink_tests DISCOVERY_TIMEOUT 120)
 endif()
 
+# clang-tidy, run by the compiler driver on every translation unit it builds, with
+# the checks in .clang-tidy. Set on the project's own targets rather than through
+# CMAKE_CXX_CLANG_TIDY, so a fetched dependency is never checked. The tidy preset
+# turns it on; it slows every compile, so it is off by default.
+option(CPPLINK_CLANG_TIDY "Run clang-tidy on the project's sources while building" OFF)
+if(CPPLINK_CLANG_TIDY)
+    find_program(CLANG_TIDY_BIN clang-tidy REQUIRED)
+    set(CLANG_TIDY_COMMAND "${CLANG_TIDY_BIN}")
+    # The environment's clang-tidy ships without clang's builtin headers, so a
+    # system header reaching <stdarg.h> is a fatal error, and on a half-parsed
+    # file every check reads nonsense: a string passed to three calls is reported
+    # unused. The compiler that builds the tree has them, so point there.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        execute_process(
+            COMMAND ${CMAKE_CXX_COMPILER} -print-resource-dir
+            OUTPUT_VARIABLE CLANG_RESOURCE_DIR
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        list(APPEND CLANG_TIDY_COMMAND "--extra-arg=-resource-dir=${CLANG_RESOURCE_DIR}")
+    endif()
+    foreach(tidy_target cpplink_core cpplink cpplink_tests)
+        if(TARGET ${tidy_target})
+            set_target_properties(${tidy_target} PROPERTIES
+                CXX_CLANG_TIDY "${CLANG_TIDY_COMMAND}")
+        endif()
+    endforeach()
+endif()
+
 # clang-format target
 find_program(CLANG_FORMAT_BIN clang-format)
 file(GLOB PYTHON_BINDING_SOURCES CONFIGURE_DEPENDS python/bindings/*.cpp

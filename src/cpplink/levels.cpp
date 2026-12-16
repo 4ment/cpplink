@@ -86,7 +86,7 @@ struct Grid {
     }
     size_t BinOfDistance(int distance) const {
         if (distance <= 0) return 0;
-        const size_t b = static_cast<size_t>(distance);
+        const auto b = static_cast<size_t>(distance);
         return b + 1 < bins ? b : bins - 1;
     }
 };
@@ -148,15 +148,16 @@ Grid BuildGrid(const ComparisonSpec& spec, LevelType metric,
         floor = std::min(floor, level.threshold);
     }
     std::vector<double> edges;
-    for (double edge = 1.0 - options.jaro_step; edge > floor - 1e-9;
-         edge -= options.jaro_step) {
+    for (int step = 1;; ++step) {
+        const double edge = 1.0 - step * options.jaro_step;
+        if (edge <= floor - 1e-9) break;
         edges.push_back(std::round(edge * 1e6) / 1e6);
     }
     for (const LevelSpec& level : spec.levels) {
         if (level.type != LevelType::kJaroWinkler) continue;
         edges.push_back(std::round(level.threshold * 1e6) / 1e6);
     }
-    std::sort(edges.begin(), edges.end(), std::greater<double>());
+    std::sort(edges.begin(), edges.end(), std::greater<>());
     edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
     grid.edges.assign(1, 1.0);  // placeholder for the equality bin
     grid.edges.insert(grid.edges.end(), edges.begin(), edges.end());
@@ -212,7 +213,7 @@ struct Scan {
 Scan RunSelfJoin(const BoundComparison& bound, const Grid& grid, const CurrentLevels& map,
                  size_t levels, unsigned threads) {
     const std::vector<uint32_t>& tf = bound.strings->tf;
-    const uint32_t values = static_cast<uint32_t>(tf.size());
+    const auto values = static_cast<uint32_t>(tf.size());
     const SignatureTable& signatures = *bound.signatures;
     const Dictionary& dict = bound.strings->dict;
     const bool jaro = grid.metric == LevelType::kJaroWinkler;
@@ -234,7 +235,7 @@ Scan RunSelfJoin(const BoundComparison& bound, const Grid& grid, const CurrentLe
                 const uint32_t end = std::min<uint32_t>(begin + kStripe, values);
                 for (uint32_t i = begin; i < end; ++i) {
                     if (tf[i] == 0) continue;
-                    const double count_i = static_cast<double>(tf[i]);
+                    const auto count_i = static_cast<double>(tf[i]);
                     const uint64_t mask_i = signatures.Mask(i);
                     const uint32_t length_i = signatures.Length(i);
                     const std::string_view left = dict.Value(i);
@@ -282,7 +283,7 @@ Scan RunSelfJoin(const BoundComparison& bound, const Grid& grid, const CurrentLe
     // inner loop to the pairs that need a metric, and keeps the denominator the
     // without-replacement one every other u in this pipeline uses.
     for (uint32_t v = 0; v < values; ++v) {
-        const double count = static_cast<double>(tf[v]);
+        const auto count = static_cast<double>(tf[v]);
         if (count < 2.0) continue;
         total.bin[0] += count * (count - 1.0);
         total.level[map.of_bin[0]] += count * (count - 1.0);
@@ -415,7 +416,7 @@ LevelsReport BuildLevels(const RecordStore& store, const ComparisonSet& comparis
         }
         out.anchor = session->anchor_names;
 
-        const uint32_t values = static_cast<uint32_t>(bound.strings->tf.size());
+        const auto values = static_cast<uint32_t>(bound.strings->tf.size());
         out.values = values;
         out.value_pairs = static_cast<uint64_t>(values) * (values - 1) / 2;
         if (out.value_pairs > options.ball.budget) {
@@ -433,7 +434,7 @@ LevelsReport BuildLevels(const RecordStore& store, const ComparisonSet& comparis
             RunSelfJoin(bound, grid, map, spec.levels.size(), report.threads);
         out.compared = scan.compared;
 
-        const double present =
+        const auto present =
             static_cast<double>(report.records - store.NullCount(column));
         const double draws = present * (present - 1.0);
         if (draws <= 0.0) {
@@ -580,7 +581,7 @@ LevelsReport BuildLevels(const RecordStore& store, const ComparisonSet& comparis
 
         const double exact_bits =
             GroupBits(out.bins, 0, 1, m_floor, u_floor, &mass, &rate);
-        const double n = static_cast<double>(walked);
+        const auto n = static_cast<double>(walked);
         double best_score = negative;
         size_t reachable = 0;
         for (size_t groups = 1; groups <= max_groups; ++groups) {
@@ -753,7 +754,7 @@ void PrintLevelsReport(const LevelsReport& report, std::ostream& out) {
         out << "\n         ";
         for (size_t i = 0; i < item.bits_by_count.size(); ++i) {
             std::string mark;
-            if (i + 2 == item.best_count) mark += "*";
+            if (i + 2 == item.best_count) mark += '*';
             if (i + 2 == item.bic_count) mark += "bic";
             out << std::setw(8) << mark;
         }

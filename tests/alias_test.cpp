@@ -161,7 +161,7 @@ TEST_F(AliasFixture, TheExactLevelsUIsClosedFormAndExact) {
     }
     // william three times and zbigniew twice.
     ASSERT_EQ(exact_pairs, 3u + 1u);
-    const double space = static_cast<double>(pairs);
+    const auto space = static_cast<double>(pairs);
     const cpplink::ModelComparison& learned = model.comparisons[0];
     ASSERT_EQ(learned.name, "forename");
     EXPECT_TRUE(learned.levels[kNull].u_exact);

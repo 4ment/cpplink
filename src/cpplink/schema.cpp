@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <unordered_set>
@@ -114,13 +115,12 @@ const char* ColumnTypeName(ColumnType type) {
 }
 
 bool ParseColumnType(const std::string& name, ColumnType* type) {
-    for (const TypeName& entry : kTypeNames) {
-        if (name == entry.name) {
-            *type = entry.type;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kTypeNames), std::end(kTypeNames),
+                     [&](const TypeName& known) { return name == known.name; });
+    if (entry == std::end(kTypeNames)) return false;
+    *type = entry->type;
+    return true;
 }
 
 bool HasTermFrequencies(ColumnType type) { return type != ColumnType::kDouble; }
@@ -133,13 +133,12 @@ const char* TransformName(Transform transform) {
 }
 
 bool ParseTransform(const std::string& name, Transform* transform) {
-    for (const TransformName_& entry : kTransformNames) {
-        if (name == entry.name) {
-            *transform = entry.transform;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kTransformNames), std::end(kTransformNames),
+                     [&](const TransformName_& known) { return name == known.name; });
+    if (entry == std::end(kTransformNames)) return false;
+    *transform = entry->transform;
+    return true;
 }
 
 ColumnType TransformInput(Transform transform) {
@@ -179,7 +178,7 @@ ColumnType TransformOutput(Transform transform) {
 }
 
 std::string DeriveSpec::Describe() const {
-    if (transforms.empty()) return std::string();
+    if (transforms.empty()) return {};
     std::string text = from;
     for (const Transform transform : transforms) {
         text += " -> ";
@@ -196,13 +195,12 @@ const char* LevelTypeName(LevelType type) {
 }
 
 bool ParseLevelType(const std::string& name, LevelType* type) {
-    for (const LevelName& entry : kLevelNames) {
-        if (name == entry.name) {
-            *type = entry.type;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kLevelNames), std::end(kLevelNames),
+                     [&](const LevelName& known) { return name == known.name; });
+    if (entry == std::end(kLevelNames)) return false;
+    *type = entry->type;
+    return true;
 }
 
 const char* DateMatchName(DateMatch match) {
@@ -213,13 +211,12 @@ const char* DateMatchName(DateMatch match) {
 }
 
 bool ParseDateMatch(const std::string& name, DateMatch* match) {
-    for (const DateMatchName_& entry : kDateMatchNames) {
-        if (name == entry.name) {
-            *match = entry.match;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kDateMatchNames), std::end(kDateMatchNames),
+                     [&](const DateMatchName_& known) { return name == known.name; });
+    if (entry == std::end(kDateMatchNames)) return false;
+    *match = entry->match;
+    return true;
 }
 
 std::string LevelSpec::Describe() const {
@@ -284,13 +281,12 @@ const char* SourceKindName(SourceKind kind) {
 }
 
 bool ParseSourceKind(const std::string& name, SourceKind* kind) {
-    for (const KindName& entry : kKindNames) {
-        if (name == entry.name) {
-            *kind = entry.kind;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kKindNames), std::end(kKindNames),
+                     [&](const KindName& known) { return name == known.name; });
+    if (entry == std::end(kKindNames)) return false;
+    *kind = entry->kind;
+    return true;
 }
 
 std::string BlockingSpec::Describe() const {
@@ -349,10 +345,9 @@ bool SameSource(const Schema& schema, const std::string& a, const std::string& b
         return std::find(list.begin(), list.end(), name) != list.end();
     };
     if (has(from_left, b) || has(from_right, a)) return true;
-    for (const std::string& shared : from_left) {
-        if (has(from_right, shared)) return true;
-    }
-    return false;
+    return std::any_of(
+        from_left.begin(), from_left.end(),
+        [&](const std::string& shared) { return has(from_right, shared); });
 }
 
 namespace {
@@ -396,10 +391,9 @@ bool LevelAcceptsColumn(LevelType level, ColumnType column) {
     switch (level) {
         case LevelType::kNull:
         case LevelType::kElse:
-            return true;
         case LevelType::kExact:
-            // On a double it is value equality: no interning, so no term
-            // frequency and no closed-form u, but two amounts being the same to
+            // Exact reads every type. On a double it is value equality: no interning, so
+            // no term frequency and no closed-form u, but two amounts being the same to
             // the cent is a level splink has and a ledger wants.
             return true;
         case LevelType::kLevenshtein:
@@ -480,10 +474,9 @@ bool LevelAcceptsColumns(LevelType level, const std::vector<ColumnType>& types) 
         return LevelColumnCount(level) <= 1 && (LevelAcceptsColumn(level, types[0]) ||
                                                 LevelAcceptsColumn(level, types[1]));
     }
-    for (const ColumnType type : types) {
-        if (!LevelAcceptsColumn(level, type)) return false;
-    }
-    return true;
+    return std::all_of(types.begin(), types.end(), [level](ColumnType type) {
+        return LevelAcceptsColumn(level, type);
+    });
 }
 
 // Several string columns, each level choosing which one it reads. The shape a
@@ -492,10 +485,8 @@ bool LevelAcceptsColumns(LevelType level, const std::vector<ColumnType>& types) 
 // single-column ones.
 bool IsSeveralStrings(const std::vector<ColumnType>& types) {
     if (types.size() < 2) return false;
-    for (const ColumnType type : types) {
-        if (type != ColumnType::kString) return false;
-    }
-    return true;
+    return std::all_of(types.begin(), types.end(),
+                       [](ColumnType type) { return type == ColumnType::kString; });
 }
 
 // Checked before the levels are, so a comparison over columns no level could ever
@@ -503,10 +494,8 @@ bool IsSeveralStrings(const std::vector<ColumnType>& types) {
 // over it.
 bool TypesCompatible(const std::vector<ColumnType>& types) {
     if (IsScalarAndList(types)) return true;
-    for (const ColumnType type : types) {
-        if (type != types.front()) return false;
-    }
-    return true;
+    return std::all_of(types.begin(), types.end(),
+                       [&](ColumnType type) { return type == types.front(); });
 }
 
 bool LevelNeedsThreshold(LevelType level) {
@@ -534,6 +523,7 @@ uint8_t BitsFor(size_t level_count) {
 bool CheckComparisonTypes(const Schema& schema, const ComparisonSpec& comparison,
                           std::string* error) {
     std::vector<ColumnType> column_types;
+    column_types.reserve(comparison.columns.size());
     for (const std::string& name : comparison.columns) {
         column_types.push_back(schema.Find(name)->type);
     }
@@ -552,8 +542,9 @@ bool CheckComparisonTypes(const Schema& schema, const ComparisonSpec& comparison
                 if (!types.empty()) types += ", ";
                 types += ColumnTypeName(type);
             }
-            *error = "comparison \"" + comparison.name + "\" applies level \"" +
-                     type_name + "\" to a " + types + " column, which it cannot read";
+            *error = "comparison \"" + comparison.name;
+            *error += "\" applies level \"" + type_name;
+            *error += "\" to a " + types + " column, which it cannot read";
             return false;
         }
         if (level.type == LevelType::kPartialDate && comparison.columns.size() != 1) {
@@ -588,11 +579,10 @@ bool CheckComparisonTypes(const Schema& schema, const ComparisonSpec& comparison
 }
 
 bool AllTypesKnown(const Schema& schema, const std::vector<std::string>& columns) {
-    for (const std::string& name : columns) {
+    return std::all_of(columns.begin(), columns.end(), [&](const std::string& name) {
         const ColumnSpec* spec = schema.Find(name);
-        if (spec == nullptr || !schema.TypeKnown(*spec)) return false;
-    }
-    return true;
+        return spec != nullptr && schema.TypeKnown(*spec);
+    });
 }
 
 bool ParseComparisons(const nlohmann::json& root, Schema* schema, std::string* error) {
@@ -734,9 +724,10 @@ bool ParseComparisons(const nlohmann::json& root, Schema* schema, std::string* e
                     if (comparison.columns[i] == wanted) at = i;
                 }
                 if (at == comparison.columns.size()) {
-                    *error = "comparison \"" + comparison.name + "\" level \"" +
-                             type_name + "\" reads column \"" + wanted +
-                             "\", which the comparison does not name";
+                    *error = "comparison \"" + comparison.name;
+                    *error += "\" level \"" + type_name;
+                    *error += "\" reads column \"" + wanted;
+                    *error += "\", which the comparison does not name";
                     return false;
                 }
                 level.column = static_cast<uint8_t>(at);
@@ -843,8 +834,9 @@ bool ParseDerive(const nlohmann::json& item, const std::string& column,
     for (const std::string& name : names) {
         Transform transform = Transform::kNormalize;
         if (!ParseTransform(name, &transform)) {
-            *error = "column \"" + column + "\" has unknown transform \"" + name +
-                     "\" (expected " + KnownTransforms() + ")";
+            *error = "column \"" + column;
+            *error += "\" has unknown transform \"" + name;
+            *error += "\" (expected " + KnownTransforms() + ")";
             return false;
         }
         derive->transforms.push_back(transform);
@@ -1136,10 +1128,9 @@ bool CheckTypes(Schema* schema, std::string* error) {
     for (const ComparisonSpec& comparison : schema->comparisons) {
         if (!CheckComparisonTypes(*schema, comparison, error)) return false;
     }
-    for (const BlockingSpec& spec : schema->blocking) {
-        if (!CheckSourceTypes(*schema, spec, error)) return false;
-    }
-    return true;
+    return std::all_of(
+        schema->blocking.begin(), schema->blocking.end(),
+        [&](const BlockingSpec& spec) { return CheckSourceTypes(*schema, spec, error); });
 }
 
 bool LoadSchema(const std::string& path, Schema* schema, std::string* error) {

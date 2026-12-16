@@ -88,10 +88,12 @@ class FitFixture : public ::testing::Test {
             copies.push_back(copy.dict.Intern(name));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(12);
         for (uint32_t i = 0; i < 12; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
         std::vector<uint32_t> postcodes;
+        postcodes.reserve(40);
         for (uint32_t i = 0; i < 40; ++i) {
             postcodes.push_back(postcode.dict.Intern("pc" + std::to_string(i)));
         }
@@ -114,7 +116,7 @@ class FitFixture : public ::testing::Test {
             const uint32_t shared = email.dict.Intern("dup" + std::to_string(i));
             email.ids[a] = shared;
             email.ids[b] = shared;
-            const uint32_t name = static_cast<uint32_t>(i % 300);
+            const auto name = static_cast<uint32_t>(i % 300);
             write(a, name, static_cast<uint32_t>(i % 12), static_cast<uint32_t>(i % 40));
             write(b, i % 4 == 0 ? static_cast<uint32_t>((i + 7) % 300) : name,
                   static_cast<uint32_t>(i % 3 == 0 ? (i + 1) % 12 : i % 12),
@@ -135,7 +137,7 @@ class FitFixture : public ::testing::Test {
         options_.seed = 11;
     }
 
-    bool Run() {
+    bool RunEstimate() {
         std::string error;
         const bool ok = cpplink::Estimate(*store_, comparisons_, plan_, options_, &model_,
                                           &report_, &error);
@@ -175,7 +177,7 @@ class FitFixture : public ::testing::Test {
 // mixture is worst at, and every session that leaves both free says so from its
 // own histogram with no notion of what the columns hold.
 TEST_F(FitFixture, TheDuplicatedColumnIsTheWorstResidual) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     size_t judged = 0;
     for (const cpplink::SessionReport& session : report_.sessions) {
         if (!session.fit.measured) continue;
@@ -199,7 +201,7 @@ TEST_F(FitFixture, TheDuplicatedColumnIsTheWorstResidual) {
 // is a margin of, and the whole-table reading sits above what N pairs over K
 // patterns would show under an exact model.
 TEST_F(FitFixture, ResidualsAreBoundedByTheWholeTable) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     for (const cpplink::SessionReport& session : report_.sessions) {
         if (!session.fit.measured) continue;
         EXPECT_GT(session.fit.deviance, 0.0);
@@ -220,7 +222,7 @@ TEST_F(FitFixture, ResidualsAreBoundedByTheWholeTable) {
 TEST_F(FitFixture, AnAdmittedTermTakesItsPairsResidualAway) {
     options_.interactions.enabled = true;
     options_.interactions.max_terms = 1;
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_EQ(model_.interactions.size(), 1u);
     ASSERT_EQ(model_.interactions.front().left, "surname");
     size_t corrected = 0;
@@ -252,7 +254,7 @@ TEST_F(FitFixture, AnAdmittedTermTakesItsPairsResidualAway) {
 // The report prints the fit beside the session it belongs to, and says what the
 // numbers are.
 TEST_F(FitFixture, TheReportPrintsTheFit) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     std::ostringstream compact;
     cpplink::PrintEstimateReport(report_, compact);
     const std::string text = compact.str();

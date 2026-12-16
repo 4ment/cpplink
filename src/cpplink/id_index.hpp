@@ -15,7 +15,7 @@ namespace cpplink {
 // What looking an id up can come back with. An id is unique within its input and
 // not necessarily across inputs, so an unqualified id can name one record, none,
 // or one per input that holds it -- and the last is not a hit on any of them.
-enum class IdLookup {
+enum class IdLookup : uint8_t {
     kFound,
     kMissing,
     kAmbiguous,  // more than one record answers to it; qualify it with its dataset

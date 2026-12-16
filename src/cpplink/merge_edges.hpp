@@ -18,13 +18,13 @@ namespace cpplink {
 
 // What the merged file is written as. Parquet is typed and a tenth the size;
 // csv is what a spreadsheet and every other tool will open.
-enum class MergeFormat { kCsv, kParquet };
+enum class MergeFormat : uint8_t { kCsv, kParquet };
 
 // Which shards to read. The two shard formats hold the same edges, so a
 // directory holding both is one run written twice rather than twice the edges,
 // and reading both would double every row. `kAuto` prefers the binary shards,
 // which are the ones clustering reads back.
-enum class MergeSource { kAuto, kBinary, kCsv };
+enum class MergeSource : uint8_t { kAuto, kBinary, kCsv };
 
 struct MergeOptions {
     std::string edge_dir;

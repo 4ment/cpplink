@@ -42,7 +42,7 @@ void IdColumn::Append(std::string_view value) {
 std::string_view IdColumn::Get(uint64_t row) const {
     const uint64_t begin = offsets[row];
     const uint64_t end = offsets[row + 1];
-    return std::string_view(text.data() + begin, end - begin);
+    return {text.data() + begin, end - begin};
 }
 
 uint64_t IdColumn::BytesUsed() const {
@@ -293,14 +293,14 @@ void RecordStore::SplitQualifiedId(std::string_view text, size_t* dataset,
 }
 
 double RecordStore::PairSpace(PairMode mode) const {
-    const double records = static_cast<double>(num_records_);
+    const auto records = static_cast<double>(num_records_);
     const double all = records * (records - 1.0) / 2.0;
     if (mode == PairMode::kAll) return all;
     // Cross-dataset pairs are what is left of the triangle once each input's own
     // triangle is taken out of it.
     double within = 0.0;
     for (size_t d = 0; d < NumDatasets(); ++d) {
-        const double size = static_cast<double>(DatasetEnd(d) - DatasetStart(d));
+        const auto size = static_cast<double>(DatasetEnd(d) - DatasetStart(d));
         within += size * (size - 1.0) / 2.0;
     }
     return all - within;

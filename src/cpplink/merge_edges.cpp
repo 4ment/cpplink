@@ -216,8 +216,9 @@ bool CollectShards(const std::string& dir, MergeSource wanted,
     const bool take_binary = wanted == MergeSource::kBinary ||
                              (wanted == MergeSource::kAuto && !binary.empty());
     *source = take_binary ? MergeSource::kBinary : MergeSource::kCsv;
-    *shards = take_binary ? std::move(binary) : std::move(csv);
-    *ignored = take_binary ? std::move(csv) : std::move(binary);
+    if (!take_binary) std::swap(binary, csv);
+    *shards = std::move(binary);
+    *ignored = std::move(csv);
     return true;
 }
 
@@ -245,7 +246,7 @@ bool ReadBinaryShard(const std::string& path, const RecordStore* store,
     std::string dataset_b;
     while (file) {
         file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const size_t got = static_cast<size_t>(file.gcount());
+        const auto got = static_cast<size_t>(file.gcount());
         if (got % kEdgeBytes != 0) {
             *error = "merging predictions: '" + path + "' is truncated mid-prediction";
             return false;
@@ -479,7 +480,7 @@ bool ReadPredictionStream(ArrowArrayStream* stream, const std::string& what,
                           const std::string& source,
                           const std::vector<std::string>& required, EdgeColumns* columns,
                           const EdgeVisitor& visit, std::string* error) {
-    auto release = [&]() {
+    auto release = [&] {
         if (stream->release != nullptr) stream->release(stream);
     };
     ArrowSchema schema;
@@ -516,8 +517,10 @@ bool ReadPredictionStream(ArrowArrayStream* stream, const std::string& what,
     const int gamma = FieldIndex(schema, "gamma");
     for (const std::string& name : required) {
         if (FieldIndex(schema, name) < 0) {
-            return fail("'" + source + "' has no column \"" + name +
-                        "\", so it is not a cpplink prediction table");
+            std::string why = "'" + source;
+            why += "' has no column \"" + name;
+            why += "\", so it is not a cpplink prediction table";
+            return fail(why);
         }
     }
     columns->datasets = dataset_a >= 0;
@@ -535,8 +538,12 @@ bool ReadPredictionStream(ArrowArrayStream* stream, const std::string& what,
                         (detail == nullptr ? "error " + std::to_string(code) : detail));
         }
         if (batch.release == nullptr) break;
-        TextReader a, b, set_a, set_b;
-        NumberReader weights, gammas;
+        TextReader a;
+        TextReader b;
+        TextReader set_a;
+        TextReader set_b;
+        NumberReader weights;
+        NumberReader gammas;
         std::string bind_error;
         const bool bound =
             a.Bind(schema, batch, id_a, &bind_error) &&
@@ -547,11 +554,15 @@ bool ReadPredictionStream(ArrowArrayStream* stream, const std::string& what,
             (!columns->gamma || gammas.Bind(schema, batch, gamma, &bind_error));
         if (!bound) {
             batch.release(&batch);
-            return fail("'" + source +
-                        "' holds a column in a type a cpplink prediction " +
-                        "table does not use: " + bind_error);
+            std::string why = "'" + source;
+            why += "' holds a column in a type a cpplink prediction table does not use: ";
+            why += bind_error;
+            return fail(why);
         }
-        char scratch_a[24], scratch_b[24], scratch_c[24], scratch_d[24];
+        char scratch_a[24];
+        char scratch_b[24];
+        char scratch_c[24];
+        char scratch_d[24];
         for (int64_t row = 0; row < batch.length; ++row) {
             EdgeRow edge;
             if (!a.At(row, &edge.id_a, &scratch_a)) edge.id_a = std::string_view();
@@ -596,7 +607,7 @@ bool ReadPredictionFile(const std::string& path, const std::string& what,
     }
     std::vector<std::string> names;
     for (const char* name : {"id_a", "id_b", "dataset_a", "dataset_b"}) {
-        if (FieldIndex(schema, name) >= 0) names.push_back(name);
+        if (FieldIndex(schema, name) >= 0) names.emplace_back(name);
     }
     for (const std::string& name : required) {
         if (FieldIndex(schema, name) >= 0) names.push_back(name);

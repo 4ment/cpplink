@@ -74,7 +74,8 @@ bool OpenParquetStream(const std::string& path, const std::vector<std::string>& 
     for (const std::string& name : columns) {
         const int index = schema->GetFieldIndex(name);
         if (index < 0) {
-            *error = "column \"" + name + "\" is not in " + path;
+            *error = "column \"" + name;
+            *error += "\" is not in " + path;
             return false;
         }
         indices.push_back(index);
@@ -121,6 +122,7 @@ bool OpenParquetStream(const std::string& path, const std::vector<std::string>& 
     };
     // The schema of the columns read, in the order they were asked for.
     std::vector<std::shared_ptr<arrow::Field>> fields;
+    fields.reserve(indices.size());
     for (const int index : indices) fields.push_back(schema->field(index));
     auto rows = std::make_shared<RowGroups>(std::move(reader), arrow::schema(fields),
                                             std::move(indices));

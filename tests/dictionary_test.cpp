@@ -36,6 +36,7 @@ TEST(DictionaryTest, IdsAreDenseAndValuesRecoverable) {
 TEST(DictionaryTest, ValuesSurviveArenaGrowth) {
     cpplink::Dictionary dict;
     std::vector<uint32_t> ids;
+    ids.reserve(60000);
     for (int i = 0; i < 60000; ++i) {
         ids.push_back(dict.Intern("value_" + std::to_string(i)));
     }

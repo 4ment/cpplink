@@ -144,7 +144,7 @@ double MassUnderCap(const std::vector<uint32_t>& tf, uint32_t cap, bool pair_wei
     double total = 0.0;
     for (const uint32_t frequency : tf) {
         if (frequency < 2) continue;  // a value one record holds forms no pair
-        const double n = static_cast<double>(frequency);
+        const auto n = static_cast<double>(frequency);
         const double weight = pair_weighting ? PairsIn(n) : n;
         total += weight;
         if (cap == 0 || frequency <= cap) under += weight;

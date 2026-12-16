@@ -198,7 +198,7 @@ void FitInteractions(const ComparisonSet& comparisons,
         live[c].assign(learned.levels.size(), true);
         for (size_t l = 0; l < learned.levels.size(); ++l) {
             const ModelLevel& level = learned.levels[l];
-            live[c][l] = !(level.u_exact && level.m == level.u) && level.u > kDeadMargin;
+            live[c][l] = (!level.u_exact || level.m != level.u) && level.u > kDeadMargin;
         }
     }
 

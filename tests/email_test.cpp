@@ -311,7 +311,7 @@ TEST_F(EmailFixture, TheExactLevelsUIsClosedFormAndExact) {
         }
     }
     ASSERT_EQ(pairs, kRows * (kRows - 1) / 2);
-    const double space = static_cast<double>(pairs);
+    const auto space = static_cast<double>(pairs);
     const cpplink::ModelComparison& learned = model.comparisons[0];
     ASSERT_EQ(learned.name, "email");
     EXPECT_TRUE(learned.levels[0].u_exact);

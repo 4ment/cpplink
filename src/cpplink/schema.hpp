@@ -10,7 +10,7 @@
 namespace cpplink {
 
 // How a column is stored, which decides what can be asked of it later.
-enum class ColumnType {
+enum class ColumnType : uint8_t {
     kString,      // interned to a dense uint32 id
     kStringList,  // CSR of interned ids, sorted and deduplicated per row
     kDate,        // days since 1970-01-01
@@ -32,7 +32,7 @@ bool HasTermFrequencies(ColumnType type);
 // A value transform applied at load to build a derived column. Each has an input
 // type and an output type, so a chain of them type-checks like a pipeline and the
 // derived column's type is decided by the last one rather than declared.
-enum class Transform {
+enum class Transform : uint8_t {
     kNormalize,      // lowercase, and every byte that is not alphanumeric a space
     kSortedTokens,   // whitespace-separated tokens, sorted and rejoined
     kSoundex,        // the four-character American Soundex key
@@ -100,7 +100,7 @@ struct ColumnSpec {
 
 // What a comparison level tests. Levels are evaluated top-down, first hit wins,
 // so ordering is the model: put the strongest evidence first.
-enum class LevelType {
+enum class LevelType : uint8_t {
     kNull,           // any of the comparison's columns is missing on either side
     kExact,          // interned id or value equality
     kLevenshtein,    // edit distance <= threshold
@@ -187,7 +187,7 @@ struct LevelSpec {
 };
 
 // How a blocking source generates candidate pairs.
-enum class SourceKind {
+enum class SourceKind : uint8_t {
     kExactValue,           // every pair sharing a value
     kRareValue,            // pairs sharing a value seen at most max_frequency times
     kMinHash,              // MinHash LSH bands over character n-grams

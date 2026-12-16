@@ -152,7 +152,7 @@ bool ReadBinaryShard(const std::string& path, EdgeTally* tally, std::string* err
     std::vector<char> buffer(kReadEdges * kEdgeBytes);
     while (file) {
         file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const size_t got = static_cast<size_t>(file.gcount());
+        const auto got = static_cast<size_t>(file.gcount());
         if (got % kEdgeBytes != 0) {
             *error = "cluster: '" + path + "' is truncated mid-prediction";
             return false;

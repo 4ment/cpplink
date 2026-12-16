@@ -38,7 +38,7 @@ double Seconds(std::chrono::steady_clock::time_point from,
 // Howard Hinnant's days_from_civil, the inverse of the conversion `derive` uses
 // to take a stored date apart. A query types a date; the store holds days.
 int32_t DaysFromCivil(int64_t year, int64_t month, int64_t day) {
-    year -= month <= 2;
+    if (month <= 2) --year;
     const int64_t era = (year >= 0 ? year : year - 399) / 400;
     const int64_t yoe = year - era * 400;
     const int64_t doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
@@ -238,13 +238,15 @@ bool ParseQueryField(const std::string& text, QueryField* field, std::string* er
 
 double PriorWeightForExpected(double expected, uint64_t records) {
     if (records == 0) return 0.0;
-    const double n = static_cast<double>(records);
+    const auto n = static_cast<double>(records);
     // Clamped away from both ends: zero expected matches is minus infinity, and
     // expecting every record to be the query's subject is plus infinity.
     const double p = std::min(std::max(expected / n, 1e-300), 1.0 - 1e-12);
     return std::log2(p / (1.0 - p));
 }
 
+// Uninstall only takes back what Install appended, and shrinking does not allocate.
+// NOLINTNEXTLINE
 Searcher::~Searcher() { Uninstall(); }
 
 bool Searcher::Bind(RecordStore* store, ComparisonSet* comparisons, Scorer* scorer,
@@ -518,7 +520,7 @@ void Searcher::BuildPlans(SearchReport* report) {
             // value it was built over and the only way to have it for one it was
             // not. The query row itself was never counted into `tf`.
             std::vector<uint64_t> landed(bound.spec->levels.size(), 0);
-            const uint32_t counted = static_cast<uint32_t>(strings.tf.size());
+            const auto counted = static_cast<uint32_t>(strings.tf.size());
             for (uint32_t v = 0; v < std::min(values, counted); ++v) {
                 landed[plan.table[v]] += strings.tf[v];
             }
@@ -634,7 +636,7 @@ bool Searcher::Search(const QueryRecord& query, const SearchOptions& options,
         }
         for (std::thread& worker : workers) worker.join();
     } else {
-        ScanRange(0, rows, options, shift, &per_thread[0], &rescored[0]);
+        ScanRange(0, rows, options, shift, per_thread.data(), rescored.data());
     }
     report->gather_seconds = Seconds(walked, std::chrono::steady_clock::now());
 
@@ -690,8 +692,9 @@ void PrintSearchReport(const SearchReport& report, std::ostream& out) {
     if (report.clusters > 0) out << "   cluster";
     out << "\n";
     for (const SearchHit& hit : report.hits) {
-        std::string name = hit.id;
-        if (!hit.dataset.empty()) name = hit.dataset + ":" + name;
+        std::string name;
+        if (!hit.dataset.empty()) name = hit.dataset + ":";
+        name += hit.id;
         out << std::left << std::setw(26) << Truncate(name, 25) << std::right
             << std::setw(12) << std::fixed << std::setprecision(3) << hit.weight
             << std::setw(14) << std::setprecision(6) << hit.probability;
@@ -826,14 +829,16 @@ bool ReadClusterParquet(const std::string& path,
             return false;
         }
         if (batch.release == nullptr) break;
-        TextReader ids, names;
+        TextReader ids;
+        TextReader names;
         if (!ids.Bind(schema, batch, id_at, error) ||
             !names.Bind(schema, batch, cluster_at, error)) {
             batch.release(&batch);
             release();
             return false;
         }
-        char left[24], right[24];
+        char left[24];
+        char right[24];
         for (int64_t row = 0; row < batch.length; ++row) {
             std::string_view id;
             std::string_view cluster;

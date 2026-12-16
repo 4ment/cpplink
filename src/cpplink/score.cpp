@@ -43,7 +43,7 @@ uint32_t TermFrequencyAdjustment::Frequency(uint64_t row) const {
     if (dates != nullptr) {
         const int32_t value = dates->values[row];
         if (value == kNullDate) return 0;
-        const size_t at = static_cast<size_t>(value - dates->tf_origin);
+        const auto at = static_cast<size_t>(value - dates->tf_origin);
         // The table is dense over the range the *loaded* rows cover, and a search
         // appends a query row that may carry a date outside it. Nothing the file
         // holds can be out of range, so this costs a predicted compare and is
@@ -138,7 +138,7 @@ bool Scorer::Bind(const Model& model, const ComparisonSet& comparisons,
         }
     }
 
-    const double records = static_cast<double>(store.NumRecords());
+    const auto records = static_cast<double>(store.NumRecords());
     for (size_t c = 0; c < comparisons.Size(); ++c) {
         const ComparisonSpec& spec = *comparisons.at(c).spec;
         const ModelComparison& learned = model.comparisons[c];
@@ -401,7 +401,7 @@ bool Scorer::Bind(const Model& model, const ComparisonSet& comparisons,
     delta_min_.resize(span);
     zone_.resize(span);
     for (size_t gamma = 0; gamma < span; ++gamma) {
-        const uint32_t packed = static_cast<uint32_t>(gamma);
+        const auto packed = static_cast<uint32_t>(gamma);
         if (!Reachable(packed)) {
             zone_[gamma] = static_cast<uint8_t>(Zone::kUnreachable);
             continue;
@@ -555,10 +555,10 @@ double Scorer::LevelU(size_t comparison, uint8_t level) const {
 }
 
 bool Scorer::HasAdjustment(size_t comparison) const {
-    for (const TermFrequencyAdjustment& adjustment : adjustments_) {
-        if (adjustment.comparison == comparison) return true;
-    }
-    return false;
+    return std::any_of(adjustments_.begin(), adjustments_.end(),
+                       [comparison](const TermFrequencyAdjustment& adjustment) {
+                           return adjustment.comparison == comparison;
+                       });
 }
 
 double Scorer::AdjustmentFor(size_t comparison, uint32_t gamma, uint64_t a,
@@ -572,17 +572,16 @@ double Scorer::AdjustmentFor(size_t comparison, uint32_t gamma, uint64_t a,
 }
 
 bool Scorer::AdjustsFuzzyLevels() const {
-    for (const TermFrequencyAdjustment& adjustment : adjustments_) {
-        if (adjustment.fuzzy) return true;
-    }
-    return false;
+    return std::any_of(
+        adjustments_.begin(), adjustments_.end(),
+        [](const TermFrequencyAdjustment& adjustment) { return adjustment.fuzzy; });
 }
 
 bool Scorer::AdjustsFuzzyLevels(size_t comparison) const {
-    for (const TermFrequencyAdjustment& adjustment : adjustments_) {
-        if (adjustment.fuzzy && adjustment.comparison == comparison) return true;
-    }
-    return false;
+    return std::any_of(adjustments_.begin(), adjustments_.end(),
+                       [comparison](const TermFrequencyAdjustment& adjustment) {
+                           return adjustment.fuzzy && adjustment.comparison == comparison;
+                       });
 }
 
 void Scorer::PinMass(uint64_t row, size_t comparison,

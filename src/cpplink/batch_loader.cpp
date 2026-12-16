@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -17,7 +19,7 @@ namespace cpplink {
 namespace {
 
 // What a format string says, reduced to the cases the store can read.
-enum class Kind {
+enum class Kind : uint8_t {
     kNull,
     kBool,
     kInt8,
@@ -115,7 +117,16 @@ Format ParseFormat(const char* text) {
 
 bool IsInteger(Kind kind) { return kind >= Kind::kInt8 && kind <= Kind::kUInt64; }
 
-bool BitAt(const uint8_t* bits, int64_t i) { return (bits[i >> 3] >> (i & 7)) & 1; }
+bool BitAt(const uint8_t* bits, int64_t i) {
+    return ((bits[i >> 3] >> (i & 7)) & 1) != 0;
+}
+
+// A dictionary index as a position. Indices are never negative, and going through
+// the unsigned type of the same width keeps a narrow one from sign-extending.
+template <typename T>
+size_t PositionOf(T index) {
+    return static_cast<size_t>(static_cast<std::make_unsigned_t<T>>(index));
+}
 
 // One array read at its slice: `i` below is always relative to `array->offset`.
 struct ArrayView {
@@ -133,14 +144,14 @@ struct ArrayView {
     }
     bool IsNull(int64_t i) const {
         if (array->null_count == 0 || array->n_buffers < 1) return false;
-        const uint8_t* validity = Buffer<uint8_t>(0);
+        const auto* validity = Buffer<uint8_t>(0);
         return validity != nullptr && !BitAt(validity, array->offset + i);
     }
     // The child of a list or struct, read at this array's slice where the
     // format says the parent's offset applies to it (a struct's does; a list's
     // children are addressed through the offsets instead).
     ArrayView Child(int64_t index) const {
-        return ArrayView(schema->children[index], array->children[index]);
+        return {schema->children[index], array->children[index]};
     }
 };
 
@@ -200,10 +211,15 @@ std::string KindName(const Format& format) {
             return "date64[ms]";
         case Kind::kTimestamp: {
             std::string name = "timestamp[";
-            name += format.unit == 's'   ? "s"
-                    : format.unit == 'm' ? "ms"
-                    : format.unit == 'u' ? "us"
-                                         : "ns";
+            if (format.unit == 's') {
+                name += 's';
+            } else if (format.unit == 'm') {
+                name += "ms";
+            } else if (format.unit == 'u') {
+                name += "us";
+            } else {
+                name += "ns";
+            }
             if (!format.timezone.empty()) {
                 name += ", tz=";
                 name += format.timezone;
@@ -306,13 +322,13 @@ std::string_view StringViewAt(const ArrayView& view, int64_t i) {
     const uint8_t* entry = view.Buffer<uint8_t>(1) + 16 * (view.array->offset + i);
     int32_t length = 0;
     std::memcpy(&length, entry, sizeof(length));
-    if (length <= 12)
-        return std::string_view(reinterpret_cast<const char*>(entry + 4), length);
+    const auto size = static_cast<size_t>(length);
+    if (length <= 12) return {reinterpret_cast<const char*>(entry + 4), size};
     int32_t buffer = 0;
     int32_t offset = 0;
     std::memcpy(&buffer, entry + 8, sizeof(buffer));
     std::memcpy(&offset, entry + 12, sizeof(offset));
-    return std::string_view(view.Buffer<char>(2 + buffer) + offset, length);
+    return {view.Buffer<char>(2 + buffer) + offset, size};
 }
 
 template <typename Visit>
@@ -348,7 +364,7 @@ bool ForEachText(const ArrayView& view, Visit&& visit, std::string* error) {
         const bool integer = WithIntegers(view, [&](int64_t i, auto index) {
             for (; next < i; ++next) visit(std::string_view(), true);
             next = i + 1;
-            const auto at = static_cast<size_t>(index);
+            const size_t at = PositionOf(index);
             visit(std::string_view(values[at]), !valid[at]);
         });
         if (!integer) {
@@ -411,7 +427,7 @@ bool AppendStrings(const ArrayView& view, StringColumn* column, std::string* err
         const size_t first = column->ids.size();
         column->ids.resize(first + static_cast<size_t>(view.length()), kNullId);
         const bool integer = WithIntegers(view, [&](int64_t i, auto index) {
-            const auto at = static_cast<size_t>(index);
+            const size_t at = PositionOf(index);
             if (!seen[at]) {
                 seen[at] = true;
                 if (valid[at]) mapped[at] = column->dict.Intern(values[at]);
@@ -567,12 +583,14 @@ bool AppendDoubles(const ArrayView& view, DoubleColumn* column, std::string* err
 bool AppendBooleans(const ArrayView& view, BooleanColumn* column, std::string* error) {
     switch (view.format.kind) {
         case Kind::kBool: {
-            const uint8_t* bits = view.Buffer<uint8_t>(1);
+            const auto* bits = view.Buffer<uint8_t>(1);
             for (int64_t i = 0; i < view.length(); ++i) {
-                column->values.push_back(view.IsNull(i) ? kNullBoolean
-                                         : BitAt(bits, view.array->offset + i)
-                                             ? int8_t{1}
-                                             : int8_t{0});
+                if (view.IsNull(i)) {
+                    column->values.push_back(kNullBoolean);
+                } else {
+                    const bool set = BitAt(bits, view.array->offset + i);
+                    column->values.push_back(static_cast<int8_t>(set ? 1 : 0));
+                }
             }
             return true;
         }
@@ -910,11 +928,10 @@ bool TextReader::At(int64_t row, std::string_view* out, char (*scratch)[24]) con
     const ArrayView& view = impl_->view;
     if (view.IsNull(row)) return false;
     if (view.schema->dictionary != nullptr) {
-        int64_t index = 0;
-        WithIntegerAt(view, row,
-                      [&](auto value) { index = static_cast<int64_t>(value); });
-        if (!impl_->valid[static_cast<size_t>(index)]) return false;
-        *out = impl_->values[static_cast<size_t>(index)];
+        size_t at = 0;
+        WithIntegerAt(view, row, [&](auto index) { at = PositionOf(index); });
+        if (!impl_->valid[at]) return false;
+        *out = impl_->values[at];
         return true;
     }
     switch (view.format.kind) {

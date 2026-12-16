@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -145,7 +146,7 @@ class PredictProgress : public PairProgress {
     }
 
     void Tick(size_t position, size_t done, size_t tasks) override {
-        const double total = static_cast<double>(before_.back());
+        const auto total = static_cast<double>(before_.back());
         double fraction = 1.0;
         if (total > 0.0) {
             const double share =
@@ -218,7 +219,8 @@ class PredictProgress : public PairProgress {
         const size_t room = columns_ - 1;
         if (line.size() + 4 <= room) {
             const size_t width = std::min<size_t>(20, room - line.size() - 3);
-            const size_t filled = static_cast<size_t>(fraction * width + 0.5);
+            const auto filled =
+                static_cast<size_t>(std::llround(fraction * static_cast<double>(width)));
             line = "[" + std::string(filled, '=') + std::string(width - filled, ' ') +
                    "] " + line;
         } else if (line.size() > room) {

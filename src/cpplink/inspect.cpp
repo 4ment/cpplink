@@ -28,7 +28,7 @@ std::string WithThousands(uint64_t value) {
 
 std::string HumanBytes(uint64_t bytes) {
     const char* units[] = {"B", "KB", "MB", "GB", "TB"};
-    double value = static_cast<double>(bytes);
+    auto value = static_cast<double>(bytes);
     size_t unit = 0;
     while (value >= 1024.0 && unit + 1 < std::size(units)) {
         value /= 1024.0;

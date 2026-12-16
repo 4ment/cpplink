@@ -73,15 +73,15 @@ class BatchBuilder {
 
     // One value of one column. Every column of a batch must end at the same
     // length, which `ExportBatch` checks; `AppendNull` is valid on every type.
-    void AppendString(int column, std::string_view value);
-    void AppendBoolean(int column, bool value);
-    void AppendUInt8(int column, uint8_t value);
-    void AppendUInt32(int column, uint32_t value);
-    void AppendUInt64(int column, uint64_t value);
-    void AppendDouble(int column, double value);
-    void AppendDate32(int column, int32_t days);
-    void AppendStringList(int column, const std::vector<std::string>& values);
-    void AppendNull(int column);
+    void AppendString(int at, std::string_view value);
+    void AppendBoolean(int at, bool value);
+    void AppendUInt8(int at, uint8_t value);
+    void AppendUInt32(int at, uint32_t value);
+    void AppendUInt64(int at, uint64_t value);
+    void AppendDouble(int at, double value);
+    void AppendDate32(int at, int32_t days);
+    void AppendStringList(int at, const std::vector<std::string>& values);
+    void AppendNull(int at);
 
     // Rows appended to the first column since the last export, or a borrowed
     // first column's length.

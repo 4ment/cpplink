@@ -105,8 +105,8 @@ class DraftFixture : public ::testing::Test {
     }
     void TearDown() override { cpplink_test::RemoveAll(dir_); }
 
-    const cpplink::DraftColumn* Column(const cpplink::DraftReport& report,
-                                       const std::string& name) {
+    static const cpplink::DraftColumn* Column(const cpplink::DraftReport& report,
+                                              const std::string& name) {
         for (const cpplink::DraftColumn& column : report.columns) {
             if (column.name == name) return &column;
         }

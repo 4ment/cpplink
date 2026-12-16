@@ -85,10 +85,12 @@ class InteractionFixture : public ::testing::Test {
             copies.push_back(copy.dict.Intern(name));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(12);
         for (uint32_t i = 0; i < 12; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
         std::vector<uint32_t> postcodes;
+        postcodes.reserve(40);
         for (uint32_t i = 0; i < 40; ++i) {
             postcodes.push_back(postcode.dict.Intern("pc" + std::to_string(i)));
         }
@@ -113,7 +115,7 @@ class InteractionFixture : public ::testing::Test {
             email.ids[b] = shared;
             // A duplicate keeps the surname three times in four, and the copy
             // follows it exactly, which is the dependence to be found.
-            const uint32_t name = static_cast<uint32_t>(i % 300);
+            const auto name = static_cast<uint32_t>(i % 300);
             write(a, name, static_cast<uint32_t>(i % 12), static_cast<uint32_t>(i % 40));
             write(b, i % 4 == 0 ? static_cast<uint32_t>((i + 7) % 300) : name,
                   static_cast<uint32_t>(i % 3 == 0 ? (i + 1) % 12 : i % 12),
@@ -136,7 +138,7 @@ class InteractionFixture : public ::testing::Test {
         options_.interactions.max_terms = 4;
     }
 
-    bool Run() {
+    bool RunEstimate() {
         std::string error;
         const bool ok = cpplink::Estimate(*store_, comparisons_, plan_, options_, &model_,
                                           &report_, &error);
@@ -186,7 +188,7 @@ TEST(FitToMargins, MovesTheMarginsAndNotTheOddsRatios) {
 // the pair has to be found and corrected downwards: the model was crediting two
 // independent agreements where there is one.
 TEST_F(InteractionFixture, FindsAColumnDuplicatedUnderAnotherName) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
     const cpplink::ModelInteraction& first = model_.interactions.front();
     EXPECT_EQ(first.left, "surname");
@@ -202,7 +204,7 @@ TEST_F(InteractionFixture, FindsAColumnDuplicatedUnderAnotherName) {
 // the failure mode this whole estimator is exposed to, so the null case is the
 // half of the test that matters.
 TEST_F(InteractionFixture, LeavesTwoIndependentColumnsUncorrected) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     const cpplink::InteractionCandidate& pair = Candidate("city", "postcode");
     EXPECT_FALSE(pair.admitted);
     EXPECT_LT(std::fabs(pair.match_bits), 0.25);
@@ -212,7 +214,7 @@ TEST_F(InteractionFixture, LeavesTwoIndependentColumnsUncorrected) {
 // only allowed to do that because it can never fall below the true weight. A
 // correction makes the weight non-separable, so this is the property most at risk.
 TEST_F(InteractionFixture, TheCeilingStaysAboveEveryWeightItBounds) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
 
     cpplink::Scorer scorer;
@@ -231,7 +233,7 @@ TEST_F(InteractionFixture, TheCeilingStaysAboveEveryWeightItBounds) {
 // The waterfall has to total what the scorer computes. A report that plausibly
 // explains a different sum from the one that runs is worse than no report.
 TEST_F(InteractionFixture, TheWaterfallStillSumsToTheWeight) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
 
     cpplink::Scorer scorer;
@@ -259,7 +261,7 @@ TEST_F(InteractionFixture, TheWaterfallStillSumsToTheWeight) {
 // Turning the terms off has to score the plain model out of the same file, which
 // is how the two are measured against each other.
 TEST_F(InteractionFixture, ScoringWithoutTheTermsIgnoresThem) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
 
     cpplink::ScoreOptions off;
@@ -290,7 +292,7 @@ TEST_F(InteractionFixture, ScoringWithoutTheTermsIgnoresThem) {
 
 // A term is a claim about the data and has to survive the file it is written to.
 TEST_F(InteractionFixture, TheTermsSurviveTheModelFile) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
 
     cpplink::Model reloaded;
@@ -314,7 +316,7 @@ TEST_F(InteractionFixture, TheTermsSurviveTheModelFile) {
 // level count must be refused against a schema declaring another rather than
 // silently indexing a different cell.
 TEST_F(InteractionFixture, RefusesATermWhoseLevelCountsNoLongerMatch) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     ASSERT_FALSE(model_.interactions.empty());
     model_.interactions.front().left_levels += 1;
 

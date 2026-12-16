@@ -145,22 +145,21 @@ class ComparisonSet {
     uint64_t SignatureBytes() const;
 
    private:
-    bool IsNull(const BoundComparison& comparison, uint64_t row) const;
+    static bool IsNull(const BoundComparison& comparison, uint64_t row);
     bool LevelFires(const BoundComparison& comparison, size_t index, uint64_t a,
                     uint64_t b) const;
     bool LevelMaybe(const BoundComparison& comparison, size_t index, uint64_t a,
                     uint64_t b) const;
     // The string levels, over value ids. LevelFires routes its string cases here
     // so that the pair path and the dictionary self-join cannot drift apart.
-    bool StringLevelFires(const BoundComparison& comparison, const LevelSpec& level,
-                          uint32_t left, uint32_t right) const;
+    static bool StringLevelFires(const LevelSpec& level, uint32_t left, uint32_t right);
     // The fuzzy string levels [first, end) -- a run of one type over one slot, as
     // Bind recorded it in `run_end` -- over value ids, returning the first that
     // fires or `end` where none does. The metric runs at most once, screened at
     // the run's loosest threshold, and each rung keeps its own signature and
     // length bounds, so the verdict per rung is the one it gives evaluated alone.
-    uint8_t StringRunLevel(const BoundComparison& comparison, size_t first, size_t end,
-                           uint32_t left, uint32_t right) const;
+    static uint8_t StringRunLevel(const BoundComparison& comparison, size_t first,
+                                  size_t end, uint32_t left, uint32_t right);
     // The pairwise levels: whether any element of one row's list is within the
     // level's threshold of any element of the other's.
     //
@@ -168,17 +167,18 @@ class ComparisonSet {
     // which is what `LevelMaybe` needs and is admissible for the same reason the
     // scalar filter is. One walk serves both so the bound and the predicate
     // cannot come to disagree about which element pairs they consider.
-    bool ClosestPairFires(const BoundComparison& comparison, const LevelSpec& level,
-                          uint64_t a, uint64_t b, bool bounds_only) const;
+    static bool ClosestPairFires(const BoundComparison& comparison,
+                                 const LevelSpec& level, uint64_t a, uint64_t b,
+                                 bool bounds_only);
     // The fuzzy membership levels, in both directions like the exact one: whether
     // either row's value is within the level's threshold of an element of the
     // other row's list. `bounds_only` means the same thing it does above.
-    bool NearListFires(const BoundComparison& comparison, const LevelSpec& level,
-                       uint64_t a, uint64_t b, bool bounds_only) const;
+    static bool NearListFires(const BoundComparison& comparison, const LevelSpec& level,
+                              uint64_t a, uint64_t b, bool bounds_only);
     // One direction of it: `value`, of the scalar column's dictionary, against
     // every element of `row`'s list.
-    bool NearCell(const BoundComparison& comparison, const LevelSpec& level,
-                  uint32_t value, uint64_t row, bool bounds_only) const;
+    static bool NearCell(const BoundComparison& comparison, const LevelSpec& level,
+                         uint32_t value, uint64_t row, bool bounds_only);
     // A partial_date level: whether some date of one row and some date of the
     // other answer the level's question, each pair read whole.
     static bool PartialDateFires(const BoundComparison& comparison,

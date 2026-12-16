@@ -94,11 +94,13 @@ class SearchFixture : public ::testing::Test {
         // spread and the bracket is not degenerate; names one edit apart, so the
         // fuzzy level fires on something.
         std::vector<uint32_t> names;
+        names.reserve(30);
         for (int i = 0; i < 30; ++i) {
             names.push_back(surname.dict.Intern("sander" + std::to_string(i % 10) +
                                                 (i < 10 ? "" : "s")));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(5);
         for (int i = 0; i < 5; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }

@@ -27,7 +27,7 @@ bool IsSpace(char c) {
 void Normalize(std::string_view value, std::string* out) {
     bool separated = false;
     for (const char c : value) {
-        const unsigned char byte = static_cast<unsigned char>(c);
+        const auto byte = static_cast<unsigned char>(c);
         const bool keep = byte >= 0x80 || std::isalnum(byte) != 0;
         if (!keep) {
             separated = true;
@@ -100,12 +100,12 @@ void Soundex(std::string_view value, std::string* out) {
         ++i;
     }
     if (i == value.size()) return;  // no letters, so nothing to key on
-    const unsigned char head = static_cast<unsigned char>(value[i]);
+    const auto head = static_cast<unsigned char>(value[i]);
     const char first = static_cast<char>(std::tolower(head));
     out->push_back(static_cast<char>(std::toupper(head)));
     char previous = SoundexCode(first);
     for (++i; i < value.size() && out->size() < kKeyLength; ++i) {
-        const unsigned char byte = static_cast<unsigned char>(value[i]);
+        const auto byte = static_cast<unsigned char>(value[i]);
         if (std::isalpha(byte) == 0) continue;
         const char letter = static_cast<char>(std::tolower(byte));
         const char code = SoundexCode(letter);
@@ -277,7 +277,7 @@ void DeriveFromDates(const DateColumn& source, const std::vector<Transform>& cha
     for (uint64_t row = 0; row < rows; ++row) {
         const int32_t days = source.values[row];
         if (days == kNullDate) continue;
-        const uint64_t at = static_cast<uint64_t>(static_cast<int64_t>(days) - low);
+        const auto at = static_cast<uint64_t>(static_cast<int64_t>(days) - low);
         if (seen[at] == 0) {
             seen[at] = 1;
             ApplyDateTransforms(chain, days, &value);

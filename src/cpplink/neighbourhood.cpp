@@ -67,7 +67,7 @@ bool BallMassTable::Build(const ComparisonSet& comparisons, size_t comparison,
     }
 
     const std::vector<uint32_t>& tf = bound.strings->tf;
-    const uint32_t values = static_cast<uint32_t>(tf.size());
+    const auto values = static_cast<uint32_t>(tf.size());
     values_ = values;
     const uint64_t pairs = static_cast<uint64_t>(values) * (values - 1) / 2;
     if (pairs > options.budget) {
@@ -130,7 +130,7 @@ bool BallMassTable::Build(const ComparisonSet& comparisons, size_t comparison,
                 if (begin >= values) break;
                 const uint32_t end = std::min<uint32_t>(begin + kStripe, values);
                 for (uint32_t i = begin; i < end; ++i) {
-                    const double count_i = static_cast<double>(tf[i]);
+                    const auto count_i = static_cast<double>(tf[i]);
                     if (count_i == 0.0) continue;
                     const uint64_t mask_i = signatures.Mask(i);
                     const uint32_t length_i = signatures.Length(i);
@@ -194,7 +194,7 @@ bool BallMassTable::Build(const ComparisonSet& comparisons, size_t comparison,
         }
         if (exact) {
             for (uint32_t v = 0; v < values; ++v) {
-                const double count = static_cast<double>(tf[v]);
+                const auto count = static_cast<double>(tf[v]);
                 u_[l] += count * count;
             }
         }
