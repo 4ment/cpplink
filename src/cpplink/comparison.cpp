@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "cpplink/partial_date.hpp"
 #include "cpplink/string_metrics.hpp"
 
 namespace cpplink {
@@ -100,81 +101,6 @@ bool ParsePartialDate(std::string_view text, uint32_t* packed, std::string* why)
     }
     *packed = (year << 9u) | (month << 5u) | day;
     return true;
-}
-
-constexpr uint32_t DateYear(uint32_t date) { return date >> 9u; }
-constexpr uint32_t DateMonth(uint32_t date) { return (date >> 5u) & 15u; }
-constexpr uint32_t DateDay(uint32_t date) { return date & 31u; }
-constexpr bool DateComplete(uint32_t date) {
-    return DateMonth(date) != 0 && DateDay(date) != 0;
-}
-
-// Whether two complete, different dates are one keying error apart as they were
-// written, DDMMYYYY: one digit wrong, two adjacent digits swapped, or the day and
-// month swapped whole. The digits are rebuilt from the parts, which hold exactly
-// what the eight characters did.
-bool OneKeyingError(uint32_t left, uint32_t right) {
-    if (DateYear(left) == DateYear(right) && DateDay(left) == DateMonth(right) &&
-        DateMonth(left) == DateDay(right)) {
-        return true;
-    }
-    auto digits = [](uint32_t date, char* out) {
-        const uint32_t day = DateDay(date);
-        const uint32_t month = DateMonth(date);
-        const uint32_t year = DateYear(date);
-        out[0] = static_cast<char>(day / 10);
-        out[1] = static_cast<char>(day % 10);
-        out[2] = static_cast<char>(month / 10);
-        out[3] = static_cast<char>(month % 10);
-        out[4] = static_cast<char>(year / 1000);
-        out[5] = static_cast<char>(year / 100 % 10);
-        out[6] = static_cast<char>(year / 10 % 10);
-        out[7] = static_cast<char>(year % 10);
-    };
-    char x[8];
-    char y[8];
-    digits(left, x);
-    digits(right, y);
-    int first = -1;
-    int differing = 0;
-    for (int i = 0; i < 8; ++i) {
-        if (x[i] != y[i]) {
-            if (first < 0) first = i;
-            ++differing;
-        }
-    }
-    if (differing == 1) return true;
-    return differing == 2 && first < 7 && x[first] != x[first + 1] &&
-           x[first] == y[first + 1] && x[first + 1] == y[first];
-}
-
-// The partial_date question for one pair of dates. An unknown part never
-// disagrees; two dates that are not both complete can only be compatible, so two
-// records that both say "1978" share a year and are never a full match.
-bool PartialDatesMatch(DateMatch match, uint32_t left, uint32_t right) {
-    if (left == 0 || right == 0) return false;
-    const bool complete = DateComplete(left) && DateComplete(right);
-    switch (match) {
-        case DateMatch::kFull:
-            return complete && left == right;
-        case DateMatch::kTypo:
-            return complete && left != right && OneKeyingError(left, right);
-        case DateMatch::kCompatibleMonth:
-        case DateMatch::kCompatibleYear: {
-            if (complete || DateYear(left) != DateYear(right)) return false;
-            const uint32_t month_l = DateMonth(left);
-            const uint32_t month_r = DateMonth(right);
-            const uint32_t day_l = DateDay(left);
-            const uint32_t day_r = DateDay(right);
-            if (month_l != 0 && month_r != 0 && month_l != month_r) return false;
-            if (day_l != 0 && day_r != 0 && day_l != day_r) return false;
-            if (match == DateMatch::kCompatibleMonth) {
-                return month_l != 0 && month_r != 0;
-            }
-            return true;
-        }
-    }
-    return false;
 }
 
 // The partial_date table for one dictionary: every distinct value parsed once, or

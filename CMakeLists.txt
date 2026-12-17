@@ -72,7 +72,58 @@ else()
     list(FILTER CPPLINK_SOURCES EXCLUDE REGEX "parquet_io_arrow\\.cpp$")
 endif()
 
+# A GPU for `predict --gpu`: CUDA for an NVIDIA card, METAL for an Apple one. Off by
+# default, so that no build needs a toolkit it did not ask for. Both compile the one
+# kernel, gpu_kernel.hpp with gpu_score_kernel.hpp after it, when a run starts and from
+# the text embedded here, so the build runs neither nvcc nor Xcode.
+set(CPPLINK_GPU OFF CACHE STRING "GPU support for predict: CUDA, METAL or OFF")
+set_property(CACHE CPPLINK_GPU PROPERTY STRINGS OFF CUDA METAL)
+if(CPPLINK_GPU STREQUAL "CUDA")
+    if(CMAKE_VERSION VERSION_LESS 3.17)
+        message(FATAL_ERROR "CPPLINK_GPU=CUDA needs CMake 3.17, which finds the toolkit")
+    endif()
+    find_package(CUDAToolkit REQUIRED)
+elseif(CPPLINK_GPU STREQUAL "METAL")
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 17)
+    list(APPEND CPPLINK_SOURCES src/cpplink/gpu_metal.mm)
+elseif(CPPLINK_GPU)
+    message(FATAL_ERROR "CPPLINK_GPU is CUDA, METAL or OFF, not ${CPPLINK_GPU}")
+endif()
+if(CPPLINK_GPU)
+    set(GPU_KERNEL_TEXT "")
+    foreach(GPU_KERNEL gpu_kernel gpu_score_kernel)
+        set(GPU_KERNEL ${CMAKE_CURRENT_SOURCE_DIR}/src/cpplink/${GPU_KERNEL}.hpp)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${GPU_KERNEL})
+        file(READ ${GPU_KERNEL} GPU_KERNEL_FILE)
+        string(APPEND GPU_KERNEL_TEXT "${GPU_KERNEL_FILE}")
+    endforeach()
+    # In pieces: MSVC refuses a string literal past 16 KB and joins several, up to 64.
+    string(LENGTH "${GPU_KERNEL_TEXT}" GPU_KERNEL_SIZE)
+    set(GPU_KERNEL_PIECES "")
+    set(GPU_KERNEL_AT 0)
+    while(GPU_KERNEL_AT LESS GPU_KERNEL_SIZE)
+        string(SUBSTRING "${GPU_KERNEL_TEXT}" ${GPU_KERNEL_AT} 12000 GPU_KERNEL_PIECE)
+        string(APPEND GPU_KERNEL_PIECES "\nR\"kernel(${GPU_KERNEL_PIECE})kernel\"")
+        math(EXPR GPU_KERNEL_AT "${GPU_KERNEL_AT} + 12000")
+    endwhile()
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/cpplink/gpu_kernel_text.hpp
+         "#pragma once\nconstexpr char kGpuKernelText[] =${GPU_KERNEL_PIECES};\n")
+endif()
+
 add_library(cpplink_core ${CPPLINK_SOURCES})
+if(CPPLINK_GPU)
+    target_compile_definitions(cpplink_core PRIVATE CPPLINK_GPU_${CPPLINK_GPU})
+    target_include_directories(cpplink_core PRIVATE
+        ${CMAKE_CURRENT_BINARY_DIR}/generated)
+endif()
+if(CPPLINK_GPU STREQUAL "CUDA")
+    target_link_libraries(cpplink_core PRIVATE CUDA::cuda_driver CUDA::nvrtc)
+elseif(CPPLINK_GPU STREQUAL "METAL")
+    set_source_files_properties(src/cpplink/gpu_metal.mm PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(cpplink_core PRIVATE "-framework Metal" "-framework Foundation")
+endif()
 target_include_directories(cpplink_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # The Python extension is a shared module linking this static library, so its
 # objects must be relocatable.

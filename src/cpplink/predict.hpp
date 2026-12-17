@@ -12,6 +12,7 @@
 
 #include "cpplink/blocking.hpp"
 #include "cpplink/comparison.hpp"
+#include "cpplink/gpu_walk.hpp"
 #include "cpplink/record_store.hpp"
 #include "cpplink/score.hpp"
 
@@ -90,6 +91,15 @@ struct PredictOptions {
     EdgeFormat format = EdgeFormat::kBinary;
     unsigned threads = 0;
     uint64_t max_edges = 0;  // 0 is unlimited
+    // Apply the pair ceiling to a run of candidates at a time. Off asks it pair by
+    // pair, which changes nothing but the time; a sampled spill always does.
+    bool batch = true;
+    // Where set, the duplicate removal and the ceiling run there, and then the
+    // comparison and the weight of what survives. The predictions are the same: the
+    // weight written is worked out here in double precision, and a pair the device
+    // cannot settle in single is compared here. It needs the ceiling and cannot sample
+    // a spill.
+    GpuDevice* gpu = nullptr;
     // Where to spill (a, b, gamma) alongside the edges, so the run can be
     // re-scored under a new model without paying for the comparison again.
     std::string spill_dir;
@@ -124,6 +134,8 @@ struct PredictReport {
     uint64_t pattern_space = 0;
     unsigned threads = 0;
     double seconds = 0.0;
+    // What a GPU run was given, with no device name where there was none.
+    GpuWalkReport gpu;
     bool truncated = false;
     uint64_t spilled = 0;
     PairMode mode = PairMode::kAll;

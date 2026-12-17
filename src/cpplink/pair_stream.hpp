@@ -56,16 +56,17 @@ class PairProgress {
     }
 };
 
-// Walks the deduplicated pair stream of `selected` in parallel. `make_sink(t)`
-// returns the callable that thread t folds its pairs into; sinks are per-thread
-// and never shared, which is what keeps the hot path lock-free.
+// Hands out the tasks of `selected`'s pair stream to threads. `make_worker(t)` returns
+// the callable thread t runs each of its tasks through, as
+// `worker(position, groups, window, task)`; workers are per-thread and never shared,
+// which is what keeps the hot path lock-free.
 //
 // Sources are processed one at a time because a source's groups are materialised
 // once and shared read-only by the threads working it; the parallelism is within
 // a source, not across them.
-template <typename MakeSink>
-void ForEachPairParallel(const BlockingPlan& plan, const std::vector<size_t>& selected,
-                         unsigned threads, MakeSink&& make_sink,
+template <typename MakeWorker>
+void ForEachTaskParallel(const BlockingPlan& plan, const std::vector<size_t>& selected,
+                         unsigned threads, MakeWorker&& make_worker,
                          PairProgress* progress = nullptr) {
     const unsigned count = ResolveThreads(threads);
     SourceGroups groups;
@@ -94,23 +95,11 @@ void ForEachPairParallel(const BlockingPlan& plan, const std::vector<size_t>& se
         workers.reserve(count);
         for (unsigned t = 0; t < count; ++t) {
             workers.emplace_back([&, t] {
-                auto sink = make_sink(t);
+                auto worker = make_worker(t);
                 for (;;) {
                     const size_t index = next.fetch_add(1);
                     if (index >= tasks.size()) break;
-                    const PairTask& task = tasks[index];
-                    if (window) {
-                        plan.EnumerateWindowRange(selected, position, task.begin,
-                                                  task.end, sink);
-                    } else if (task.row_end != 0) {
-                        plan.EnumerateGroupRange(selected, position, groups, task.begin,
-                                                 task.row_begin, task.row_end, sink);
-                    } else {
-                        for (uint64_t g = task.begin; g < task.end; ++g) {
-                            plan.EnumerateGroupRange(selected, position, groups, g, 0,
-                                                     groups.Size(g), sink);
-                        }
-                    }
+                    worker(position, groups, window, tasks[index]);
                     if (done.fetch_add(1, std::memory_order_relaxed) + 1 ==
                         tasks.size()) {
                         // Taken so the notify cannot slip between the watcher's
@@ -136,6 +125,35 @@ void ForEachPairParallel(const BlockingPlan& plan, const std::vector<size_t>& se
         for (std::thread& worker : workers) worker.join();
         if (progress != nullptr) progress->Tick(position, tasks.size(), tasks.size());
     }
+}
+
+// Walks the deduplicated pair stream of `selected` in parallel. `make_sink(t)`
+// returns the callable that thread t folds its pairs into.
+template <typename MakeSink>
+void ForEachPairParallel(const BlockingPlan& plan, const std::vector<size_t>& selected,
+                         unsigned threads, MakeSink&& make_sink,
+                         PairProgress* progress = nullptr) {
+    ForEachTaskParallel(
+        plan, selected, threads,
+        [&](unsigned t) {
+            return [&plan, &selected, sink = make_sink(t)](
+                       size_t position, const SourceGroups& groups, bool window,
+                       const PairTask& task) mutable {
+                if (window) {
+                    plan.EnumerateWindowRange(selected, position, task.begin, task.end,
+                                              sink);
+                } else if (task.row_end != 0) {
+                    plan.EnumerateGroupRange(selected, position, groups, task.begin,
+                                             task.row_begin, task.row_end, sink);
+                } else {
+                    for (uint64_t g = task.begin; g < task.end; ++g) {
+                        plan.EnumerateGroupRange(selected, position, groups, g, 0,
+                                                 groups.Size(g), sink);
+                    }
+                }
+            };
+        },
+        progress);
 }
 
 }  // namespace cpplink

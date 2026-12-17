@@ -29,7 +29,7 @@ FIELDS = {
     "SessionFit": 14,
     "PairResidual": 9,
     "InteractionReport": 8,
-    "PredictReport": 21,
+    "PredictReport": 22,
     "RescoreReport": 13,
     "SpillManifest": 8,
     "ClusterResult": 4,

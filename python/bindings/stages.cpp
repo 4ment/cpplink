@@ -16,6 +16,7 @@
 #include "cpplink/cluster.hpp"
 #include "cpplink/estimate.hpp"
 #include "cpplink/fit.hpp"
+#include "cpplink/gpu_device.hpp"
 #include "cpplink/merge_edges.hpp"
 #include "cpplink/model.hpp"
 #include "cpplink/neighbourhood.hpp"
@@ -104,7 +105,7 @@ PredictOutcome PredictStage(const py::object& self, const Model& model,
                             const BallOptions& ball, const std::string& spill,
                             double spill_sample, bool signatures, bool ladders,
                             bool interactions, const py::object& uninformative_nulls,
-                            bool verbose) {
+                            bool gpu, bool verbose) {
     Session& session = py::cast<Session&>(self);
     PredictOptions options;
     options.threads = threads;
@@ -120,6 +121,12 @@ PredictOutcome PredictStage(const py::object& self, const Model& model,
     options.spill_sample = spill_sample;
     const bool format_given = FormatFrom(format, &options.format, "predict");
     std::string error;
+    std::unique_ptr<GpuDevice> device;
+    if (gpu) {
+        device = OpenGpu(&error);
+        Check(device != nullptr, "predict: gpu: ", error);
+        options.gpu = device.get();
+    }
     if (!out.empty()) {
         Check(ResolveEdgeOutput("predict", out, format_given, &options.out_dir,
                                 &options.merge_path, &error),
@@ -562,6 +569,8 @@ void BindStages(py::module_& m, SessionClass* session) {
     py::class_<PredictOutcome>(m, "PredictReport", "What one scoring run did.")
         .def_readonly("enumerated", &PredictReport::enumerated)
         .def_readonly("skipped", &PredictReport::skipped)
+        .def_property_readonly("gpu",
+                               [](const PredictOutcome& r) { return r.gpu.device; })
         .def_readonly("dropped", &PredictReport::dropped)
         .def_readonly("checked", &PredictReport::checked)
         .def_readonly("certain", &PredictReport::certain)
@@ -740,7 +749,8 @@ void BindStages(py::module_& m, SessionClass* session) {
              py::arg("ball") = BallOptions{}, py::arg("spill") = "",
              py::arg("spill_sample") = 0.0, py::arg("signatures") = true,
              py::arg("ladders") = true, py::arg("interactions") = true,
-             py::arg("uninformative_nulls") = py::none(), py::arg("verbose") = false)
+             py::arg("uninformative_nulls") = py::none(), py::arg("gpu") = false,
+             py::arg("verbose") = false)
         .def("rescore", &RescoreStage, py::arg("model"), py::arg("spill"),
              py::arg("out") = "", py::arg("threshold") = py::none(),
              py::arg("probability") = py::none(), py::arg("format") = py::none(),

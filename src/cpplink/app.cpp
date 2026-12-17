@@ -22,6 +22,7 @@
 #include "cpplink/estimate.hpp"
 #include "cpplink/explain.hpp"
 #include "cpplink/explain_blocking.hpp"
+#include "cpplink/gpu_device.hpp"
 #include "cpplink/id_index.hpp"
 #include "cpplink/init.hpp"
 #include "cpplink/inspect.hpp"
@@ -172,7 +173,7 @@ void PrintUsage(std::ostream& out) {
         << "                --out <dir|file.csv|file.parquet>\n"
         << "                [--threshold BITS | --probability P] [--format bin|csv]\n"
         << "                [--threads N] [--limit N] [--no-bounds] [--no-ceiling]\n"
-        << "                [--tf-damping F] [--no-signatures] [--no-ladders]\n"
+        << "                [--gpu] [--tf-damping F] [--no-signatures] [--no-ladders]\n"
         << "                [--spill <dir>] [--spill-sample R] [--fuzzy-tf]\n"
         << "                [--ball-budget N]\n"
         << "                [--no-interactions] [--uninformative-nulls]\n"
@@ -1360,6 +1361,7 @@ int RunPredict(const std::vector<std::string>& args, std::ostream& out,
     ScoreOptions score;
     BallOptions ball;
     bool fuzzy_tf = false;
+    bool use_gpu = false;
     bool have_threshold = false;
     bool use_signatures = true;
     bool use_ladders = true;
@@ -1419,6 +1421,8 @@ int RunPredict(const std::vector<std::string>& args, std::ostream& out,
             score.tf_damping = std::stod(value);
         } else if (args[i] == "--no-bounds") {
             score.use_bounds = false;
+        } else if (args[i] == "--gpu") {
+            use_gpu = true;
         } else if (args[i] == "--no-ceiling") {
             score.use_ceiling = false;
         } else if (args[i] == "--fuzzy-tf") {
@@ -1474,6 +1478,17 @@ int RunPredict(const std::vector<std::string>& args, std::ostream& out,
     if (!LoadModel(model_path, &model, &error)) {
         err << "cpplink: " << error << "\n";
         return 1;
+    }
+
+    // Opened before the files are, so that a machine without one says so at once.
+    std::unique_ptr<GpuDevice> gpu;
+    if (use_gpu) {
+        gpu = OpenGpu(&error);
+        if (gpu == nullptr) {
+            err << "cpplink predict: --gpu: " << error << "\n";
+            return 1;
+        }
+        options.gpu = gpu.get();
     }
 
     if (verbose) {

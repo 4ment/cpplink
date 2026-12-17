@@ -1,0 +1,117 @@
+{
+  "unique_id": "unique_id",
+  "columns": [
+    {"name": "firstname", "type": "string"},
+    {"name": "firstname_aliases", "type": "string_list"},
+    {"name": "surname", "type": "string"},
+    {"name": "surname_aliases", "type": "string_list"},
+    {"name": "birth_date", "type": "string"},
+    {"name": "birth_dates", "type": "string_list", "derived_from": ["birth_date"]},
+    {"name": "sex_type", "type": "string"},
+    {"name": "sex_type_aliases", "type": "string_list"},
+    {"name": "driver_licence", "type": "string"},
+    {"name": "driver_licence_aliases", "type": "string_list"},
+    {"name": "email", "type": "string"},
+    {"name": "email_aliases", "type": "string_list"},
+    {"name": "postcode", "type": "string"},
+    {"name": "postcode_aliases", "type": "string_list"}
+  ],
+  "comparisons": [
+    {
+      "name": "firstname",
+      "columns": ["firstname", "firstname_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "jaro_winkler", "threshold": 0.92},
+        {"type": "contains_jaro_winkler", "threshold": 0.92},
+        {"type": "jaro_winkler", "threshold": 0.80},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "surname",
+      "columns": ["surname", "surname_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "jaro_winkler", "threshold": 0.92},
+        {"type": "contains_jaro_winkler", "threshold": 0.92},
+        {"type": "jaro_winkler", "threshold": 0.80},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "birth_date",
+      "columns": ["birth_dates"],
+      "levels": [
+        {"type": "null"},
+        {"type": "partial_date", "match": "full"},
+        {"type": "partial_date", "match": "typo"},
+        {"type": "partial_date", "match": "compatible_month"},
+        {"type": "partial_date", "match": "compatible_year"},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "sex_type",
+      "columns": ["sex_type", "sex_type_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "driver_licence",
+      "columns": ["driver_licence", "driver_licence_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "levenshtein", "threshold": 1},
+        {"type": "contains_levenshtein", "threshold": 1},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "email",
+      "columns": ["email", "email_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "jaro_winkler", "threshold": 0.92},
+        {"type": "contains_jaro_winkler", "threshold": 0.92},
+        {"type": "else"}
+      ]
+    },
+    {
+      "name": "postcode",
+      "columns": ["postcode", "postcode_aliases"],
+      "term_frequency": true,
+      "levels": [
+        {"type": "null"},
+        {"type": "exact"},
+        {"type": "list_contains"},
+        {"type": "levenshtein", "threshold": 1},
+        {"type": "contains_levenshtein", "threshold": 1},
+        {"type": "else"}
+      ]
+    }
+  ],
+  "blocking": [
+    {"name": "email", "type": "exact_value", "column": "email"},
+    {"name": "driver_licence", "type": "exact_value", "column": "driver_licence"},
+    {"name": "birth_date", "type": "rare_value", "column": "birth_date", "max_frequency": 1000},
+    {"name": "surname", "type": "rare_value", "column": "surname", "max_frequency": 200}
+  ]
+}

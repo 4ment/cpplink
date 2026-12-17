@@ -11,6 +11,7 @@
 #include "cpplink/comparison.hpp"
 #include "cpplink/model.hpp"
 #include "cpplink/neighbourhood.hpp"
+#include "cpplink/pair_ceiling.hpp"
 #include "cpplink/record_store.hpp"
 
 namespace cpplink {
@@ -128,6 +129,13 @@ class Scorer {
     // Whether the pair can clear the threshold at all. False means it cannot,
     // whatever the metrics would have said, so the comparison never has to run.
     bool CanReach(uint64_t a, uint64_t b) const;
+    // The same bound and what it must reach, for a caller pricing a run of pairs at a
+    // time.
+    bool uses_ceiling() const { return options_.use_ceiling; }
+    bool uses_bounds() const { return options_.use_bounds; }
+    const PairCeiling& ceiling() const { return ceiling_; }
+    double CeilingBase() const { return prior_ + interaction_ceiling_; }
+    double CeilingTarget() const;
     // The exact TF-adjusted weight. On an exact level both rows carry the same
     // value and only `a` is read; a fuzzy level needs both.
     double Weight(uint32_t gamma, uint64_t a, uint64_t b) const;
@@ -180,19 +188,6 @@ class Scorer {
         return adjustments_;
     }
 
-   private:
-    double ComputeBase(uint32_t gamma) const;
-    bool Reachable(uint32_t gamma) const;
-
-    // One comparison's levels in decreasing order of what they could contribute:
-    // the level weight plus, on the term-frequency level, the largest adjustment
-    // the column's rarest value could earn. The first level in this order that
-    // the cheap bounds admit is that comparison's share of the ceiling.
-    struct OptimisticLevel {
-        uint8_t level = 0;
-        double value = 0.0;
-    };
-
     // One model interaction resolved against the schema: two comparison indices
     // and a table indexed by the levels they land on.
     struct BoundInteraction {
@@ -202,6 +197,11 @@ class Scorer {
         uint8_t right_levels = 0;
         std::vector<double> bits;
     };
+    const std::vector<BoundInteraction>& interactions() const { return interactions_; }
+
+   private:
+    double ComputeBase(uint32_t gamma) const;
+    bool Reachable(uint32_t gamma) const;
 
     const ComparisonSet* comparisons_ = nullptr;
     ScoreOptions options_;
@@ -220,7 +220,7 @@ class Scorer {
     // upper bound, and a few bits looser.
     double interaction_ceiling_ = 0.0;
 
-    std::vector<std::vector<OptimisticLevel>> optimistic_;
+    PairCeiling ceiling_;
     bool dense_ = false;
     uint64_t reachable_ = 0;
     std::vector<double> base_;
