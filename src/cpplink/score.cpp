@@ -18,6 +18,11 @@ namespace {
 // comparison, which is nothing next to the comparison itself.
 constexpr uint8_t kDenseWidth = 22;
 
+// The ceiling adds the same terms as the weight in another order, and where every
+// level is settled the two are the same number but for rounding. A pair sitting on
+// the threshold must not be dropped for that.
+constexpr double kRoundingSlack = 1e-9;
+
 }  // namespace
 
 const char* ZoneName(Zone zone) {
@@ -360,29 +365,13 @@ bool Scorer::Bind(const Model& model, const ComparisonSet& comparisons,
         }
     }
 
-    // The ceiling's table. A level is worth its own weight plus, where it is the
-    // term-frequency level, the most any value in that column could add; sorting
-    // by that lets the ceiling stop at the first level the cheap bounds admit.
-    optimistic_.assign(comparisons.Size(), {});
-    for (size_t c = 0; c < comparisons.Size(); ++c) {
-        const size_t levels = comparisons.at(c).spec->levels.size();
-        optimistic_[c].reserve(levels);
-        for (size_t l = 0; l < levels; ++l) {
-            OptimisticLevel entry;
-            entry.level = static_cast<uint8_t>(l);
-            entry.value = weight_[c][l];
-            for (const TermFrequencyAdjustment& adjustment : adjustments_) {
-                if (adjustment.comparison == c && adjustment.level == l) {
-                    entry.value += adjustment.delta_max;
-                }
-            }
-            optimistic_[c].push_back(entry);
-        }
-        std::sort(optimistic_[c].begin(), optimistic_[c].end(),
-                  [](const OptimisticLevel& x, const OptimisticLevel& y) {
-                      return x.value > y.value;
-                  });
+    // What the ceiling prices each level at: its own weight plus, where it carries a
+    // term-frequency adjustment, the most any value in that column could add.
+    std::vector<std::vector<double>> most = weight_;
+    for (const TermFrequencyAdjustment& adjustment : adjustments_) {
+        most[adjustment.comparison][adjustment.level] += adjustment.delta_max;
     }
+    ceiling_.Bind(comparisons, most);
 
     reachable_ = 1;
     for (size_t c = 0; c < comparisons.Size(); ++c) {
@@ -507,25 +496,14 @@ double Scorer::Ceiling(uint64_t a, uint64_t b) const {
     // A correction is not separable across comparisons, so the pair's own cell is
     // not known until the levels are. Adding each term's largest cell keeps the
     // bound admissible at the cost of loosening it by that much.
-    double total = prior_ + interaction_ceiling_;
-    for (size_t c = 0; c < optimistic_.size(); ++c) {
-        // Levels are in decreasing order of what they are worth, so the first one
-        // the bounds admit is the most this comparison can contribute. The last
-        // level of every comparison is "else", which is always possible, so this
-        // loop always finds one.
-        for (const OptimisticLevel& entry : optimistic_[c]) {
-            if (comparisons_->LevelPossible(c, entry.level, a, b)) {
-                total += entry.value;
-                break;
-            }
-        }
-    }
-    return total;
+    return ceiling_.Sum(CeilingBase(), a, b);
 }
+
+double Scorer::CeilingTarget() const { return options_.threshold - kRoundingSlack; }
 
 bool Scorer::CanReach(uint64_t a, uint64_t b) const {
     if (!options_.use_ceiling) return true;
-    return Ceiling(a, b) >= options_.threshold;
+    return ceiling_.Reaches(CeilingBase(), CeilingTarget(), a, b);
 }
 
 double Scorer::Weight(uint32_t gamma, uint64_t a, uint64_t b) const {

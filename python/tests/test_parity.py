@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 from conftest import SEED, needs_core_parquet
@@ -70,6 +71,26 @@ def test_predict_parity(sample, tmp_path: Path) -> None:
     # compared as a set rather than the files as bytes.
     assert _sorted(cli_out).equals(_sorted(sample.predictions))
     assert f"{sample.predict_report.predictions:,}" in result.stdout
+
+
+def test_gpu_predictions(sample) -> None:
+    linker = cpplink.Linker(sample.schema_path, sample.parquet)
+    plain = linker.predict(sample.model, threshold=8)
+    assert linker.last_predict.gpu == ""
+    enumerated = linker.last_predict.enumerated
+    try:
+        found = linker.predict(sample.model, threshold=8, gpu=True)
+    except cpplink.Error as error:
+        # A build without a GPU, or a machine without one, says so.
+        assert "gpu" in str(error)
+        return
+    assert linker.last_predict.gpu
+    assert linker.last_predict.enumerated == enumerated
+    keys = ["id_a", "id_b"]
+    pd.testing.assert_frame_equal(
+        found.sort_values(keys, ignore_index=True),
+        plain.sort_values(keys, ignore_index=True),
+    )
 
 
 def test_cluster_parity(sample, tmp_path: Path) -> None:

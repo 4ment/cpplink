@@ -33,6 +33,7 @@ cpplink predict --schema <schema.json> --model <model.json>
 | `--no-bounds` | off | score every pair exactly instead of using the admissible bracket. **Verification only** |
 | `--no-signatures` | off | disable the per-value character-mask filter. **Verification only** |
 | `--no-ceiling` | off | score every candidate instead of bounding the whole pair first. **Verification only**; 3.2x slower on the 1M sample |
+| `--gpu` | off | bound, compare and weigh the candidates on a GPU, for the same predictions. Needs a build with GPU support; see [on a GPU](#on-a-gpu) |
 | `--no-interactions` | off | ignore any two-way corrections the model carries and score the plain conditionally-independent model out of the same file. This is how the two are [measured against each other](estimate.md#what-it-is-worth) |
 | `--uninformative-null NAME` | none | the same for one comparison; repeat it for several. Adds to what the schema declares with `"informative": false` |
 | `--uninformative-nulls` | off | score every `null` level as 0 bits, splink's reading, and read the comparison's other levels given the field is present. See [missing values](../comparisons.md#a-null-level-as-evidence-or-as-nothing) |
@@ -238,6 +239,52 @@ Measured on the 1.8M sample at 20 bits: 116,939,057 candidates in **5.6 s agains
 a 6.8× wall saving, 99.85% of candidates never compared, and the same 169,026 predictions.
 The saving tracks the threshold, so a run at 0 bits pays much closer to full price — which
 lands where it is wanted, because 0 to 40 bits select nearly the same pairs anyway.
+
+The ceiling is applied to a run of candidates at a time.
+The records of a blocking group are read once into contiguous arrays and each is bounded against up to 256 partners together, which the compiler turns into vector instructions.
+The same candidates are counted and the same predictions come out.
+A run with `--spill-sample` bounds its candidates one by one, because the sample is drawn per candidate, so it is slower.
+
+### On a GPU
+
+`--gpu` moves the work on the candidates to a GPU: dropping the pairs an earlier source already produced, the ceiling, and then the comparisons and the weight of every pair the ceiling lets through.
+It compares strings, lists, dates, numbers and coordinates there, and adds the term-frequency and two-way corrections.
+The predictions and the candidate count are the same as without it.
+
+A GPU works in single precision, so it decides only what single precision can settle.
+A pair whose similarity or weight lands too close to a threshold is handed to the CPU, and so is one the GPU cannot compare exactly, such as two strings where one is longer than 64 bytes.
+The weight written for every prediction is computed by the CPU in double precision.
+The report says how many pairs were weighed on the GPU and how many of those were handed back.
+
+It has to be asked for when building, and one build holds one kind:
+
+```sh
+cmake -S . -B build -DCPPLINK_GPU=CUDA     # an NVIDIA card; needs the CUDA toolkit and CMake 3.17
+cmake -S . -B build -DCPPLINK_GPU=METAL    # an Apple one
+```
+
+The kernel is compiled when a run starts, with the model written into it as constants, so the build runs neither `nvcc` nor Xcode.
+For the same reason a CUDA build needs the toolkit's run-time compiler library, NVRTC, on the machine it runs on.
+
+Measured on an Apple M1 with 20M `gen-sample` records, 10,090,780,485 candidates and the same 1,858,170 predictions:
+
+| | Eight CPU threads | With `--gpu` |
+| --- | ---: | ---: |
+| walking the candidates | 64 s | **13 s** |
+| the whole command | 120 s | **67 s** |
+
+What is left is mostly loading the file, which a GPU does not help.
+
+How much the weights add depends on how many pairs the ceiling lets through, and so on the threshold.
+The table above is at 6.63 bits and was measured with the GPU only bounding; 4 million of the 10 billion pairs pass the ceiling there, and weighing them on the GPU as well changed the time by under a second.
+At -20 bits 161 million pass, and the walk took 177 s on eight CPU threads, 88 s with the GPU only bounding, and **56 s** with it weighing too, in one run of each.
+The gain is in long blocking groups: at 1M records the same machine saves a few tenths of a second, and groups under 48 records never leave the CPU.
+The CUDA path runs the same kernels but has not been run on a card or timed.
+
+Every record takes one packed row on the GPU, 128 bytes for the sample's schema and so 2.6 GB at 20M records; a run whose rows do not fit stops and says how much it wanted.
+The texts and tables for the comparisons bring the sample to 5.2 GB.
+`--spill-sample` and `--no-ceiling` need every pair compared and are refused with `--gpu`.
+If the text and frequency tables the comparisons need do not fit beside the records, or the model holds an infinite weight, the GPU only bounds the candidates, the CPU compares what is left, and the report says why.
 
 !!! warning "A model carrying two-way corrections loosens the ceiling"
     A correction is not separable across comparisons, so the cell a pair lands on is unknown

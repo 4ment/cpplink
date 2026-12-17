@@ -667,6 +667,7 @@ class Linker:
         ladders: bool = True,
         interactions: bool = True,
         uninformative_nulls: bool | Sequence[str] = False,
+        gpu: bool = False,
         verbose: bool = False,
     ) -> Any:
         """Score the candidate pairs and return the predictions above a threshold.
@@ -685,6 +686,8 @@ class Linker:
         ``--uninformative-null`` per name when a list of comparison names: such
         a null level scores 0 bits and the comparison's other levels are read
         given the field is there. A schema may also declare it on the level.
+        ``gpu`` bounds, compares and weighs the candidates on a GPU, for the
+        same predictions; a build without GPU support refuses it.
         """
         ball = BallOptions()
         if ball_budget is not None:
@@ -708,6 +711,7 @@ class Linker:
             ladders=ladders,
             interactions=interactions,
             uninformative_nulls=uninformative_nulls,
+            gpu=gpu,
             verbose=verbose,
         )
         frame = to_pandas(self.last_predict.table)

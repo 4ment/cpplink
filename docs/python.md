@@ -173,6 +173,7 @@ The frame has the merged file's columns, `id_a, id_b, gamma, match_weight, match
 `out=` also writes the run as a shard directory or a single `.csv` or `.parquet` file, which `rescore` and the command line read; the extension decides.
 Give `threshold` in bits or `probability` as a posterior.
 The `--no-*` switches are the positive keywords `bounds`, `ceiling`, `signatures`, `ladders` and `interactions`; `fuzzy_tf`, `spill`, `spill_sample`, `threads`, `limit` and `tf_damping` are what they are on the command line.
+`gpu=True` is [`--gpu`](commands/predict.md#on-a-gpu).
 `verbose=True` prints the plan and writes the progress line to the process's standard error, which a terminal shows and a notebook does not capture.
 
 `report.table` is the same rows as the core holds them, readable by anything that speaks the Arrow PyCapsule protocol and copied by none of it:

@@ -22,6 +22,7 @@
 
 #include "cpplink/format.hpp"
 #include "cpplink/merge_edges.hpp"
+#include "cpplink/pair_batch.hpp"
 #include "cpplink/pair_stream.hpp"
 #include "cpplink/spill.hpp"
 
@@ -65,8 +66,8 @@ struct alignas(64) ThreadTally {
     uint64_t tf_lookups = 0;
 };
 
-inline void Bump(std::atomic<uint64_t>* counter) {
-    counter->store(counter->load(std::memory_order_relaxed) + 1,
+inline void Bump(std::atomic<uint64_t>* counter, uint64_t by = 1) {
+    counter->store(counter->load(std::memory_order_relaxed) + by,
                    std::memory_order_relaxed);
 }
 
@@ -392,6 +393,15 @@ bool Predict(const RecordStore& store, const ComparisonSet& comparisons,
                                          18446744073709549568.0)
                  : 0;
 
+    if (options.gpu != nullptr && (sampling || !scorer.uses_ceiling())) {
+        *error = sampling
+                     ? "a GPU run cannot sample every candidate into a spill: leave "
+                       "out --spill-sample or --gpu"
+                     : "a GPU run weighs only what the ceiling lets through: leave out "
+                       "--no-ceiling or --gpu";
+        return false;
+    }
+
     std::vector<ThreadTally> tally(threads);
     // Each thread draws from its own stream, so the sample does not depend on how
     // the tasks happened to be handed out.
@@ -412,76 +422,140 @@ bool Predict(const RecordStore& store, const ComparisonSet& comparisons,
             plan, sources, tally, *options.progress, options.progress_columns);
     }
 
-    ForEachPairParallel(
-        plan, sources, threads,
-        [&](unsigned t) {
-            ThreadTally* counts = &tally[t];
-            EdgeShardWriter* writer = to_files ? writers[t].get() : nullptr;
-            SpillWriter* spill = spilling ? spills[t].get() : nullptr;
-            EdgeTable* table = tables.empty() ? nullptr : &tables[t];
-            return [&, counts, writer, spill, table](uint32_t a, uint32_t b) {
-                Bump(&counts->enumerated);
-                // Drawn per candidate, before anything decides the pair's fate, so
-                // the sample stays uniform over candidates.
-                bool sampled = false;
-                if (sampling) {
-                    counts->random = Mix64(counts->random);
-                    sampled = counts->random < sample_cut;
-                }
-                // The ceiling, before the comparison rather than after it. Every
-                // level the cheap bounds still admit is granted, and if the best the
-                // pair could possibly score is under the threshold there is nothing
-                // a string metric could change. A sampled pair is exempt: the spill
-                // holds patterns, and a pattern is what this skips producing.
-                if (!sampled && !scorer.CanReach(a, b)) {
-                    ++counts->skipped;
-                    return;
-                }
-                const uint32_t gamma = comparisons.Evaluate(a, b);
-                const Zone zone = scorer.Classify(gamma);
-                if (zone == Zone::kDrop) {
-                    ++counts->dropped;
-                    if (sampled) {
-                        spill->Write(a, b, gamma);
-                        ++counts->spilled;
+    // What happens to a pair whose pattern is known, on thread t.
+    const auto settle = [&](unsigned t, uint32_t a, uint32_t b, uint32_t gamma,
+                            bool sampled) {
+        ThreadTally* counts = &tally[t];
+        EdgeShardWriter* writer = to_files ? writers[t].get() : nullptr;
+        SpillWriter* spill = spilling ? spills[t].get() : nullptr;
+        EdgeTable* table = tables.empty() ? nullptr : &tables[t];
+        const Zone zone = scorer.Classify(gamma);
+        if (zone == Zone::kDrop) {
+            ++counts->dropped;
+            if (sampled) {
+                spill->Write(a, b, gamma);
+                ++counts->spilled;
+            }
+            return;
+        }
+        // Drop is where the bracket pays: the pattern cannot clear the
+        // threshold however rare its values are, so no term-frequency table is
+        // touched. Check and certain both still need the exact weight, because
+        // the weight is part of the output.
+        if (zone == Zone::kCheck) {
+            ++counts->checked;
+        } else {
+            ++counts->certain;
+        }
+        const double weight = scorer.Weight(gamma, a, b);
+        ++counts->tf_lookups;
+        if (weight < scorer.threshold()) {
+            if (sampled) {
+                spill->Write(a, b, gamma);
+                ++counts->spilled;
+            }
+            return;
+        }
+        if (limit > 0 && emitted.fetch_add(1) >= limit) return;
+        Bump(&counts->edges);
+        // Above threshold: always spilled, and only once even if also sampled.
+        if (spilling) {
+            spill->Write(a, b, gamma);
+            ++counts->spilled;
+        }
+        if (table != nullptr) table->Push(a, b, gamma, weight);
+        if (writer == nullptr) return;
+        if (csv) {
+            writer->WriteCsv(store, a, b, gamma, weight);
+        } else {
+            writer->WriteBinary(a, b, gamma, weight);
+        }
+    };
+    // And to one the ceiling let through.
+    const auto score = [&](unsigned t, uint32_t a, uint32_t b, bool sampled) {
+        settle(t, a, b, comparisons.Evaluate(a, b), sampled);
+    };
+
+    // The ceiling, before the comparison rather than after it. Every level the cheap
+    // bounds still admit is granted, and if the best the pair could possibly score is
+    // under the threshold there is nothing a string metric could change.
+    const CeilingBar bar{&scorer.ceiling(), scorer.CeilingBase(), scorer.CeilingTarget()};
+    if (options.gpu != nullptr) {
+        ReachingPairs to;
+        to.count = [&](unsigned t, uint64_t pairs) {
+            Bump(&tally[t].enumerated, pairs);
+            tally[t].skipped += pairs;
+        };
+        // Unsigned, and settled once every thread's are added: the count may have been
+        // another's.
+        to.emit = [&](unsigned t, uint32_t a, uint32_t b) {
+            --tally[t].skipped;
+            score(t, a, b, false);
+        };
+        to.settle = [&](unsigned t, uint64_t dropped, uint64_t checked) {
+            tally[t].skipped -= dropped + checked;
+            tally[t].dropped += dropped;
+            tally[t].checked += checked;
+            tally[t].tf_lookups += checked;
+        };
+        // The weight that is written is the host's, in double precision.
+        to.weighed = [&](unsigned t, uint32_t a, uint32_t b, uint32_t gamma) {
+            --tally[t].skipped;
+            settle(t, a, b, gamma, false);
+        };
+        GpuScorer weigher(store, comparisons, scorer);
+        if (!WalkOnGpu(options.gpu, plan, sources, bar, &weigher, store.NumRecords(),
+                       threads, to, progress.get(), &report->gpu, error)) {
+            return false;
+        }
+    } else if (options.batch && scorer.uses_ceiling() && !sampling) {
+        // Priced a run of partners at a time: the same pairs, the same bound.
+        ForEachTaskParallel(
+            plan, sources, threads,
+            [&](unsigned t) {
+                auto batcher = std::make_unique<PairBatcher>(plan, sources, bar);
+                ThreadTally* counts = &tally[t];
+                return [&score, t, counts, batcher = std::move(batcher)](
+                           size_t position, const SourceGroups& groups, bool window,
+                           const PairTask& task) {
+                    batcher->Walk(
+                        position, groups, window, task,
+                        [counts](uint64_t pairs) {
+                            Bump(&counts->enumerated, pairs);
+                            counts->skipped += pairs;
+                        },
+                        [&score, t, counts](uint32_t a, uint32_t b) {
+                            --counts->skipped;
+                            score(t, a, b, false);
+                        });
+                };
+            },
+            progress.get());
+    } else {
+        ForEachPairParallel(
+            plan, sources, threads,
+            [&](unsigned t) {
+                ThreadTally* counts = &tally[t];
+                return [&, t, counts](uint32_t a, uint32_t b) {
+                    Bump(&counts->enumerated);
+                    // Drawn per candidate, before anything decides the pair's fate, so
+                    // the sample stays uniform over candidates.
+                    bool sampled = false;
+                    if (sampling) {
+                        counts->random = Mix64(counts->random);
+                        sampled = counts->random < sample_cut;
                     }
-                    return;
-                }
-                // Drop is where the bracket pays: the pattern cannot clear the
-                // threshold however rare its values are, so no term-frequency table is
-                // touched. Check and certain both still need the exact weight, because
-                // the weight is part of the output.
-                if (zone == Zone::kCheck) {
-                    ++counts->checked;
-                } else {
-                    ++counts->certain;
-                }
-                const double weight = scorer.Weight(gamma, a, b);
-                ++counts->tf_lookups;
-                if (weight < scorer.threshold()) {
-                    if (sampled) {
-                        spill->Write(a, b, gamma);
-                        ++counts->spilled;
+                    // A sampled pair is exempt from the ceiling: the spill holds
+                    // patterns, and a pattern is what this skips producing.
+                    if (!sampled && !scorer.CanReach(a, b)) {
+                        ++counts->skipped;
+                        return;
                     }
-                    return;
-                }
-                if (limit > 0 && emitted.fetch_add(1) >= limit) return;
-                Bump(&counts->edges);
-                // Above threshold: always spilled, and only once even if also sampled.
-                if (spilling) {
-                    spill->Write(a, b, gamma);
-                    ++counts->spilled;
-                }
-                if (table != nullptr) table->Push(a, b, gamma, weight);
-                if (writer == nullptr) return;
-                if (csv) {
-                    writer->WriteCsv(store, a, b, gamma, weight);
-                } else {
-                    writer->WriteBinary(a, b, gamma, weight);
-                }
-            };
-        },
-        progress.get());
+                    score(t, a, b, sampled);
+                };
+            },
+            progress.get());
+    }
     if (progress) progress->Finish();
 
     for (unsigned t = 0; t < threads; ++t) {
@@ -666,6 +740,21 @@ void PrintPredictReport(const PredictReport& report, const Scorer& scorer,
         << " bits  (posterior " << std::setprecision(6)
         << ProbabilityForWeight(scorer.threshold()) << ")\n"
         << "Threads        " << report.threads << "\n";
+    if (!report.gpu.device.empty()) {
+        out << "GPU            " << report.gpu.device << ", " << std::setprecision(2)
+            << static_cast<double>(report.gpu.bytes) / 1e9 << " GB of records in "
+            << std::setprecision(1) << report.gpu.load_seconds << " s, "
+            << Percent(report.gpu.candidates, report.enumerated) << " of candidates\n";
+        if (report.gpu.unweighed.empty()) {
+            out << "               " << WithThousands(report.gpu.weighed)
+                << " pairs past the ceiling compared and weighed there, "
+                << WithThousands(report.gpu.unsure)
+                << " too close to call given to the CPU\n";
+        } else {
+            out << "               weights left to the CPU: " << report.gpu.unweighed
+                << "\n";
+        }
+    }
     if (!scorer.UninformativeNulls().empty()) {
         out << "Null levels    0 bits on";
         for (size_t i = 0; i < scorer.UninformativeNulls().size(); ++i) {
