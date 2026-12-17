@@ -85,7 +85,7 @@ std::string ValueOf(const BoundComparison& comparison, uint64_t row) {
         if (begin == end) return "<empty>";
         std::string out = "{";
         for (uint64_t i = begin; i < end; ++i) {
-            if (i > begin) out += " ";
+            if (i > begin) out += ' ';
             out += std::string(comparison.lists->dict.Value(comparison.lists->ids[i]));
         }
         return out + "}";

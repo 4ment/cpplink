@@ -136,7 +136,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
 // The terminal gets the compact report: each session's fit and its worst residual
 // pair on one line. The full report lists every residual pair of every session,
 // and is what `--report <file>` writes.
-enum class ReportDetail { kCompact, kFull };
+enum class ReportDetail : uint8_t { kCompact, kFull };
 
 void PrintEstimateReport(const EstimateReport& report, std::ostream& out,
                          ReportDetail detail = ReportDetail::kCompact);

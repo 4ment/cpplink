@@ -52,10 +52,12 @@ class ExplainFixture : public ::testing::Test {
         // A skewed surname distribution, so a common value and a rare one exist and
         // the term-frequency move has something to say.
         std::vector<uint32_t> names;
+        names.reserve(20);
         for (int i = 0; i < 20; ++i) {
             names.push_back(surname.dict.Intern("name" + std::to_string(i)));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(4);
         for (int i = 0; i < 4; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }

@@ -46,9 +46,9 @@ void MinHashSignature(const std::vector<uint64_t>& shingles, uint64_t seed, size
     if (shingles.empty()) return;
     for (const uint64_t shingle : shingles) {
         for (size_t h = 0; h < hashes; ++h) {
-            const uint32_t hashed =
+            const auto hashed =
                 static_cast<uint32_t>(Mix64(shingle ^ Mix64(seed + h)) >> 32);
-            if (hashed < signature[h]) signature[h] = hashed;
+            signature[h] = std::min(hashed, signature[h]);
         }
     }
 }

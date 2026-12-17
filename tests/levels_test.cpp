@@ -152,21 +152,18 @@ class LevelsFixture : public ::testing::Test {
     // which is how a corruption that is not in the alphabet gets written.
     void Emit(const Record& record, const std::string& word, const std::string& code) {
         for (size_t i = 0; i < 2; ++i) {
-            cpplink::StringColumn& column =
-                std::get<cpplink::StringColumn>(store_->mutable_column(i));
+            auto& column = std::get<cpplink::StringColumn>(store_->mutable_column(i));
             column.ids.push_back(column.dict.Intern("k" + std::to_string(i) + "_" +
                                                     std::to_string(record[i])));
         }
-        cpplink::StringColumn& third =
-            std::get<cpplink::StringColumn>(store_->mutable_column(2));
+        auto& third = std::get<cpplink::StringColumn>(store_->mutable_column(2));
         third.ids.push_back(third.dict.Intern(word.empty() ? words_[record[2]] : word));
-        cpplink::StringColumn& fourth =
-            std::get<cpplink::StringColumn>(store_->mutable_column(3));
+        auto& fourth = std::get<cpplink::StringColumn>(store_->mutable_column(3));
         fourth.ids.push_back(fourth.dict.Intern(code.empty() ? codes_[record[3]] : code));
         store_->mutable_ids().Append("r" + std::to_string(emitted_++));
     }
 
-    cpplink::LevelsOptions Options() const {
+    static cpplink::LevelsOptions Options() {
         cpplink::LevelsOptions options;
         options.profile.expected_matches = kPlanted;
         options.profile.threads = 1;
@@ -176,8 +173,8 @@ class LevelsFixture : public ::testing::Test {
         return options;
     }
 
-    const cpplink::ComparisonLevels& Named(const cpplink::LevelsReport& report,
-                                           const std::string& name) const {
+    static const cpplink::ComparisonLevels& Named(const cpplink::LevelsReport& report,
+                                                  const std::string& name) {
         for (const cpplink::ComparisonLevels& item : report.comparisons) {
             if (item.name == name) return item;
         }
@@ -276,13 +273,12 @@ TEST_F(LevelsFixture, TheCurveIsAProbabilityAndItsExactBinIsTheClosedForm) {
     EXPECT_NEAR(u, 1.0, 1e-9);
     EXPECT_NEAR(m, 1.0, 1e-9);
 
-    const cpplink::StringColumn& column =
-        std::get<cpplink::StringColumn>(store_->column(2));
+    const auto& column = std::get<cpplink::StringColumn>(store_->column(2));
     double collisions = 0.0;
     for (uint32_t count : column.tf) {
         collisions += static_cast<double>(count) * (static_cast<double>(count) - 1.0);
     }
-    const double rows = static_cast<double>(store_->NumRecords());
+    const auto rows = static_cast<double>(store_->NumRecords());
     EXPECT_NEAR(word.bins[0].u, collisions / (rows * (rows - 1.0)), 1e-12);
 }
 

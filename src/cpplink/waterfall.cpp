@@ -231,14 +231,14 @@ class ParquetWideSink : public WideSink {
         builder_.AppendDouble(at++, w.threshold);
         builder_.AppendString(at++, ZoneName(w.zone));
         builder_.AppendBoolean(at++, w.emitted);
-        for (size_t c = 0; c < w.steps.size(); ++c) {
-            builder_.AppendUInt8(at++, w.steps[c].level);
-            builder_.AppendDouble(at++, w.steps[c].bits);
-            builder_.AppendDouble(at++, w.steps[c].tf);
-            builder_.AppendUInt32(at++, w.steps[c].frequency);
+        for (const auto& step : w.steps) {
+            builder_.AppendUInt8(at++, step.level);
+            builder_.AppendDouble(at++, step.bits);
+            builder_.AppendDouble(at++, step.tf);
+            builder_.AppendUInt32(at++, step.frequency);
         }
-        for (size_t i = 0; i < w.interactions.size(); ++i) {
-            builder_.AppendDouble(at++, w.interactions[i].bits);
+        for (const auto& interaction : w.interactions) {
+            builder_.AppendDouble(at++, interaction.bits);
         }
         if (builder_.Rows() >= static_cast<int64_t>(batch_rows_)) return Flush(error);
         return true;

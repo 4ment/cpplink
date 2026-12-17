@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iosfwd>
 #include <string>
 #include <utility>
@@ -19,7 +20,7 @@ namespace cpplink {
 // exact then a day or two then a year, an email wants its username split out. The
 // roles are what splink's comparison templates are indexed by, and the draft is
 // the same idea run from the column names rather than by hand.
-enum class Role {
+enum class Role : uint8_t {
     kId,          // the unique_id; the row index if none is found
     kFirstName,   // forename, given name
     kMiddleName,  // middle name or initial

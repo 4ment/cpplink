@@ -58,10 +58,12 @@ TEST(MinHashTest, SignatureAgreementEstimatesJaccard) {
         {"johnathan smith", "wilhelmina brackenridge"},
     };
     for (const auto& pair : cases) {
-        std::vector<uint64_t> a, b;
+        std::vector<uint64_t> a;
+        std::vector<uint64_t> b;
         cpplink::Shingles(pair.first, 3, &a);
         cpplink::Shingles(pair.second, 3, &b);
-        std::vector<uint32_t> sig_a(kHashes), sig_b(kHashes);
+        std::vector<uint32_t> sig_a(kHashes);
+        std::vector<uint32_t> sig_b(kHashes);
         cpplink::MinHashSignature(a, 42, kHashes, sig_a.data());
         cpplink::MinHashSignature(b, 42, kHashes, sig_b.data());
 
@@ -80,7 +82,8 @@ TEST(MinHashTest, IdenticalValuesAlwaysShareEveryBandKey) {
     cpplink::Shingles("kowalczyk", 3, &shingles);
     std::vector<uint32_t> signature(40);
     cpplink::MinHashSignature(shingles, 3, 40, signature.data());
-    std::vector<uint64_t> first(10), second(10);
+    std::vector<uint64_t> first(10);
+    std::vector<uint64_t> second(10);
     cpplink::BandKeys(signature.data(), 10, 4, first.data());
     cpplink::BandKeys(signature.data(), 10, 4, second.data());
     EXPECT_EQ(first, second);
@@ -113,15 +116,18 @@ TEST(BandingTest, MeasuredHitRateMatchesTheFormula) {
         // Two strings sharing a prefix, differing in a suffix: a spread of Jaccards.
         const std::string base = "abcdefghij" + std::to_string(trial);
         const std::string other = base.substr(0, 7) + "xyz" + std::to_string(trial);
-        std::vector<uint64_t> a, b;
+        std::vector<uint64_t> a;
+        std::vector<uint64_t> b;
         cpplink::Shingles(base, 3, &a);
         cpplink::Shingles(other, 3, &b);
         similarity_sum += Jaccard(a, b);
 
-        std::vector<uint32_t> sig_a(kHashes), sig_b(kHashes);
+        std::vector<uint32_t> sig_a(kHashes);
+        std::vector<uint32_t> sig_b(kHashes);
         cpplink::MinHashSignature(a, static_cast<uint64_t>(trial), kHashes, sig_a.data());
         cpplink::MinHashSignature(b, static_cast<uint64_t>(trial), kHashes, sig_b.data());
-        std::vector<uint64_t> key_a(kBands), key_b(kBands);
+        std::vector<uint64_t> key_a(kBands);
+        std::vector<uint64_t> key_b(kBands);
         cpplink::BandKeys(sig_a.data(), kBands, kRows, key_a.data());
         cpplink::BandKeys(sig_b.data(), kBands, kRows, key_b.data());
         for (size_t band = 0; band < kBands; ++band) {

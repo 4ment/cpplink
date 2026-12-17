@@ -115,7 +115,7 @@ bool WithinDatasetCollisions(const RecordStore& store, const BoundComparison& bo
             }
         }
         for (const uint32_t count : counts) {
-            const double n = static_cast<double>(count);
+            const auto n = static_cast<double>(count);
             sum.Add(n * n);
         }
     }
@@ -149,14 +149,14 @@ void RestrictedCollisions(const RecordStore& store, const ComparisonSet& compari
             ++pooled[id];
         }
         for (const uint32_t count : counts) {
-            const double n = static_cast<double>(count);
+            const auto n = static_cast<double>(count);
             within.Add(n * n);
         }
     }
     Neumaier squares;
     Neumaier rows;
     for (const uint32_t count : pooled) {
-        const double n = static_cast<double>(count);
+        const auto n = static_cast<double>(count);
         squares.Add(n * n);
         rows.Add(n);
     }
@@ -170,7 +170,7 @@ bool ExactU(const RecordStore& store, const ComparisonSet& comparisons, size_t i
             double* value) {
     const BoundComparison& bound = comparisons.at(index);
     const std::vector<LevelSpec>& levels = bound.spec->levels;
-    const double records = static_cast<double>(store.NumRecords());
+    const auto records = static_cast<double>(store.NumRecords());
     if (records < 2.0) return false;
     const size_t datasets = store.NumDatasets();
     const bool cross = mode == PairMode::kCrossDataset;
@@ -191,7 +191,7 @@ bool ExactU(const RecordStore& store, const ComparisonSet& comparisons, size_t i
     if (cross) {
         double within = 0.0;
         for (size_t d = 0; d < datasets; ++d) {
-            const double size =
+            const auto size =
                 static_cast<double>(store.DatasetEnd(d) - store.DatasetStart(d));
             within += size * size;
         }
@@ -220,7 +220,7 @@ bool ExactU(const RecordStore& store, const ComparisonSet& comparisons, size_t i
         double present_total = 0.0;
         double present_squares = 0.0;
         for (size_t d = 0; d < datasets; ++d) {
-            const double size =
+            const auto size =
                 static_cast<double>(store.DatasetEnd(d) - store.DatasetStart(d));
             const double present = size - static_cast<double>(nulls[d]);
             present_total += present;
@@ -266,7 +266,7 @@ bool ExactU(const RecordStore& store, const ComparisonSet& comparisons, size_t i
     Neumaier collisions;
     Neumaier present;
     for (const uint32_t frequency : *tf) {
-        const double count = static_cast<double>(frequency);
+        const auto count = static_cast<double>(frequency);
         collisions.Add(count * count);
         present.Add(count);
     }
@@ -591,7 +591,7 @@ void CheckSession(const ComparisonSet& comparisons, const EmResult& em,
     // email block is close to a deterministic rule -- so a high match rate is a
     // fact about the source, not a fault, and it is reported rather than acted on.
     if (em.lambda > 0.5) {
-        session->notes.push_back(
+        session->notes.emplace_back(
             "most of this session's pairs are matches, so its m is close to a "
             "direct count over the blocked pairs rather than a mixture split");
     }
@@ -974,7 +974,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
             }
         }
         if (usable == 0) {
-            session.warnings.push_back(
+            session.warnings.emplace_back(
                 "every comparison reads this column, so the session can learn "
                 "nothing");
             report->sessions.push_back(std::move(session));
@@ -997,8 +997,8 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
         for (size_t c = 0; c < count; ++c) {
             if (excluded[c]) continue;
             size_t reachable = 0;
-            for (size_t l = 0; l < u[c].size(); ++l) {
-                if (u[c][l] > kFloor) ++reachable;
+            for (const double rate : u[c]) {
+                if (rate > kFloor) ++reachable;
             }
             reachable = std::max<size_t>(reachable, 1);
             cells *= static_cast<double>(reachable);
@@ -1032,7 +1032,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
         session.seconds = stats.seconds;
 
         if (histogram.TotalPairs() == 0) {
-            session.warnings.push_back("the session produced no candidate pair");
+            session.warnings.emplace_back("the session produced no candidate pair");
             report->sessions.push_back(std::move(session));
             continue;
         }
@@ -1070,7 +1070,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
                 best_unblocked = unblocked;
             }
         } else {
-            session.warnings.push_back(
+            session.warnings.emplace_back(
                 "this session's m estimates were not merged into the model");
         }
         // The fit is judged after the interactions are in, so what it needs is
@@ -1103,7 +1103,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
         // floor there would make "both present" the strongest signal in the model.
         std::vector<bool> reachable(spec.levels.size(), true);
         for (size_t l = 0; l < spec.levels.size(); ++l) {
-            reachable[l] = !(u_exact[c][l] && u[c][l] <= 0.0);
+            reachable[l] = !u_exact[c][l] || u[c][l] > 0.0;
         }
         // A level no matching pair reached is not impossible, it is below the
         // resolution of the evidence, and half a pair is that resolution. Flooring
@@ -1165,7 +1165,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
               << " pairs";
         model->lambda_basis = basis.str();
         if (!best_unblocked) {
-            report->warnings.push_back(
+            report->warnings.emplace_back(
                 "lambda is a lower bound: it counts only the matches a session's "
                 "blocking reached, and blocking recall is below one. Pass --lambda to "
                 "set it from a count you trust.");
@@ -1173,7 +1173,7 @@ bool Estimate(const RecordStore& store, const ComparisonSet& comparisons,
     } else {
         model->lambda = 1.0 / all_pairs;
         model->lambda_basis = "no session produced an estimate; one match assumed";
-        report->warnings.push_back(
+        report->warnings.emplace_back(
             "no session produced a usable lambda, so the prior is a placeholder");
     }
 

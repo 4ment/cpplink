@@ -52,7 +52,7 @@ void PatternHistogram::Grow() {
     std::vector<uint64_t> old_counts = std::move(counts_);
     keys_.assign(old_keys.size() * 2, kEmpty);
     counts_.assign(old_keys.size() * 2, 0);
-    const uint32_t mask = static_cast<uint32_t>(keys_.size() - 1);
+    const auto mask = static_cast<uint32_t>(keys_.size() - 1);
     for (size_t i = 0; i < old_keys.size(); ++i) {
         if (old_keys[i] == kEmpty) continue;
         uint32_t slot = Scatter(old_keys[i]) & mask;
@@ -77,7 +77,7 @@ void PatternHistogram::Add(uint32_t gamma, uint64_t count) {
         sentinel_count_ += count;
         return;
     }
-    const uint32_t mask = static_cast<uint32_t>(keys_.size() - 1);
+    const auto mask = static_cast<uint32_t>(keys_.size() - 1);
     uint32_t slot = Scatter(gamma) & mask;
     while (keys_[slot] != kEmpty && keys_[slot] != gamma) slot = (slot + 1) & mask;
     if (keys_[slot] == kEmpty) {

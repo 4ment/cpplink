@@ -372,7 +372,7 @@ TEST_F(TypesFromFile, ADeclaredTypeIsStillCheckedAgainstTheFile) {
 TEST_F(TypesFromFile, RefusesAColumnTheFileLacksOrCannotType) {
     Write({arrow::field("id", arrow::utf8()), arrow::field("blob", arrow::binary())},
           {Column<arrow::StringBuilder>(std::vector<std::string>{"a"}),
-           Column<arrow::BinaryBuilder>(std::vector<std::string>{"\x00"})});
+           Column<arrow::BinaryBuilder>(std::vector<std::string>{std::string(1, '\0')})});
     cpplink::Schema schema;
     std::string error;
     ASSERT_TRUE(cpplink::ParseSchema(R"({"unique_id":"id","columns":[{"name":"gone"}]})",

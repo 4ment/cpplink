@@ -94,7 +94,8 @@ TEST_F(NeighbourhoodFixture, LevelUMatchesEnumeratingEveryOrderedPair) {
             ++counted[comparisons_.EvaluateOne(0, a, b)];
         }
     }
-    const double denominator = static_cast<double>(records_) * records_;
+    const double denominator =
+        static_cast<double>(records_) * static_cast<double>(records_);
     for (size_t l = 0; l < levels; ++l) {
         if (!table.Covers(l)) continue;
         EXPECT_NEAR(table.LevelU(l), static_cast<double>(counted[l]) / denominator, 1e-12)
@@ -202,9 +203,8 @@ TEST_F(NeighbourhoodFixture, TheBracketContainsEveryFuzzyAdjustedWeight) {
             EXPECT_GE(weight, base + scorer.DeltaMin(gamma) - 1e-9)
                 << "rows " << a << " " << b;
             const uint8_t level = comparisons_.LevelOf(gamma, 0);
-            if (level == 2 || level == 3) {
-                if (std::abs(weight - base) > 1e-9) saw_fuzzy_move = true;
-            }
+            if ((level == 2 || level == 3) && (std::abs(weight - base) > 1e-9))
+                saw_fuzzy_move = true;
         }
     }
     EXPECT_TRUE(saw_fuzzy_move) << "the fixture must contain a fuzzy agreement";

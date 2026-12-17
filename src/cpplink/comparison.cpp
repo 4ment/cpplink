@@ -59,9 +59,9 @@ bool SameSet(const StringListColumn& column, uint64_t a, uint64_t b) {
     const uint64_t size_a = column.offsets[a + 1] - column.offsets[a];
     const uint64_t size_b = column.offsets[b + 1] - column.offsets[b];
     if (size_a != size_b) return false;
-    return std::equal(column.ids.begin() + column.offsets[a],
-                      column.ids.begin() + column.offsets[a + 1],
-                      column.ids.begin() + column.offsets[b]);
+    const uint32_t* ids = column.ids.data();
+    return std::equal(ids + column.offsets[a], ids + column.offsets[a + 1],
+                      ids + column.offsets[b]);
 }
 
 // A date of birth as eight digits, DDMMYYYY, with 00 for an unknown day or month.
@@ -278,9 +278,12 @@ bool ComparisonSet::Bind(const Schema& schema, const RecordStore& store,
             // Parsed once per distinct value, so the pair path reads two packed
             // integers. A value that is not a date fails the run here, before a
             // pair is compared, and names the value and the reason.
-            const Dictionary* dict = bound.lists != nullptr     ? &bound.lists->dict
-                                     : bound.strings != nullptr ? &bound.strings->dict
-                                                                : nullptr;
+            const Dictionary* dict = nullptr;
+            if (bound.lists != nullptr) {
+                dict = &bound.lists->dict;
+            } else if (bound.strings != nullptr) {
+                dict = &bound.strings->dict;
+            }
             if (dict == nullptr) {
                 *error = "comparison \"" + spec.name +
                          "\" has a partial_date level but no string column of dates";
@@ -443,7 +446,7 @@ uint64_t ComparisonSet::SignatureBytes() const {
     return bytes;
 }
 
-bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) const {
+inline bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) {
     if (comparison.strings != nullptr && comparison.lists != nullptr) {
         // A list_contains comparison reads two columns and fires in either
         // direction, so a row only makes it unevaluable when it holds neither
@@ -457,10 +460,10 @@ bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) cons
         // Every string column the comparison names, so an address whose username
         // is empty is missing for the whole comparison: a level reading either
         // half would have nothing on one side, and null is not "else".
-        for (const BoundComparison::StringSlot& slot : comparison.slots) {
-            if (slot.strings->ids[row] == kNullId) return true;
-        }
-        return false;
+        return std::any_of(comparison.slots.begin(), comparison.slots.end(),
+                           [row](const BoundComparison::StringSlot& slot) {
+                               return slot.strings->ids[row] == kNullId;
+                           });
     }
     if (comparison.dates != nullptr) {
         return comparison.dates->values[row] == kNullDate;
@@ -482,29 +485,20 @@ bool ComparisonSet::IsNull(const BoundComparison& comparison, uint64_t row) cons
     return true;
 }
 
-bool ComparisonSet::StringLevelFires(const BoundComparison& comparison,
-                                     const LevelSpec& level, uint32_t left,
-                                     uint32_t right) const {
-    const BoundComparison::StringSlot& slot = comparison.slots[level.column];
-    const SignatureTable* signatures = slot.signatures;
-    switch (level.type) {
-        case LevelType::kExact:
-            // A null equals nothing, not even another null.
-            return left != kNullId && left == right;
-
-        default:
-            // The fuzzy levels are StringRunLevel's, a run of one included.
-            return false;
-    }
+bool ComparisonSet::StringLevelFires(const LevelSpec& level, uint32_t left,
+                                     uint32_t right) {
+    // The fuzzy levels are StringRunLevel's, a run of one included. A null equals
+    // nothing, not even another null.
+    return level.type == LevelType::kExact && left != kNullId && left == right;
 }
 
 uint8_t ComparisonSet::StringRunLevel(const BoundComparison& comparison, size_t first,
-                                      size_t end, uint32_t left, uint32_t right) const {
+                                      size_t end, uint32_t left, uint32_t right) {
     const std::vector<LevelSpec>& levels = comparison.spec->levels;
     const LevelSpec& head = levels[first];
     const BoundComparison::StringSlot& slot = comparison.slots[head.column];
     const SignatureTable* signatures = slot.signatures;
-    const uint8_t none = static_cast<uint8_t>(end);
+    const auto none = static_cast<uint8_t>(end);
     if (left == kNullId || right == kNullId) return none;
     // Identical ids: distance zero and similarity one, so the first rung fires.
     if (left == right) return static_cast<uint8_t>(first);
@@ -571,7 +565,7 @@ uint8_t ComparisonSet::StringRunLevel(const BoundComparison& comparison, size_t 
 // bound rejects an element pair for two popcounts. Neither reads a character.
 bool ComparisonSet::ClosestPairFires(const BoundComparison& comparison,
                                      const LevelSpec& level, uint64_t a, uint64_t b,
-                                     bool bounds_only) const {
+                                     bool bounds_only) {
     const StringListColumn& lists = *comparison.lists;
     const uint64_t a_begin = lists.offsets[a];
     const uint64_t a_end = lists.offsets[a + 1];
@@ -635,7 +629,7 @@ bool ComparisonSet::ClosestPairFires(const BoundComparison& comparison,
 // reads a value id of each -- which is why the signature tables of both are held,
 // and why the exact hit is asked of the alias map rather than of an id equality.
 bool ComparisonSet::NearCell(const BoundComparison& comparison, const LevelSpec& level,
-                             uint32_t value, uint64_t row, bool bounds_only) const {
+                             uint32_t value, uint64_t row, bool bounds_only) {
     if (value == kNullId) return false;
     const StringListColumn& lists = *comparison.lists;
     const uint64_t begin = lists.offsets[row];
@@ -688,7 +682,7 @@ bool ComparisonSet::NearCell(const BoundComparison& comparison, const LevelSpec&
 // the pairwise level above, which agrees where membership does not.
 bool ComparisonSet::NearListFires(const BoundComparison& comparison,
                                   const LevelSpec& level, uint64_t a, uint64_t b,
-                                  bool bounds_only) const {
+                                  bool bounds_only) {
     return NearCell(comparison, level, comparison.strings->ids[a], b, bounds_only) ||
            NearCell(comparison, level, comparison.strings->ids[b], a, bounds_only);
 }
@@ -710,8 +704,7 @@ uint8_t ComparisonSet::LevelForValues(size_t comparison, uint32_t left,
         }
         // The null level is not a value's business; every other type falls to
         // StringLevelFires, which answers false for what it does not evaluate.
-        if (level.type != LevelType::kNull &&
-            StringLevelFires(bound, level, left, right)) {
+        if (level.type != LevelType::kNull && StringLevelFires(level, left, right)) {
             return static_cast<uint8_t>(i);
         }
         ++i;
@@ -730,7 +723,7 @@ bool ComparisonSet::StringLevelForValues(size_t comparison, size_t level, uint32
         return StringRunLevel(bound, level, level + 1, left, right) == level;
     }
     if (spec.type == LevelType::kNull || spec.type == LevelType::kElse) return false;
-    return StringLevelFires(bound, spec, left, right);
+    return StringLevelFires(spec, left, right);
 }
 
 bool ComparisonSet::LevelFires(const BoundComparison& comparison, size_t index,
@@ -746,8 +739,7 @@ bool ComparisonSet::LevelFires(const BoundComparison& comparison, size_t index,
         case LevelType::kExact:
             if (comparison.strings != nullptr) {
                 const StringColumn& strings = *comparison.slots[level.column].strings;
-                return StringLevelFires(comparison, level, strings.ids[a],
-                                        strings.ids[b]);
+                return StringLevelFires(level, strings.ids[a], strings.ids[b]);
             }
             if (comparison.dates != nullptr) {
                 const int32_t left = comparison.dates->values[a];

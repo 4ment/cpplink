@@ -26,7 +26,7 @@ void SignatureTable::Build(const Dictionary& dict) {
 
 void SignatureTable::Extend(const Dictionary& dict) {
     const uint32_t size = dict.Size();
-    const uint32_t have = static_cast<uint32_t>(mask_.size());
+    const auto have = static_cast<uint32_t>(mask_.size());
     mask_.resize(size);
     length_.resize(size);
     for (uint32_t id = have; id < size; ++id) {

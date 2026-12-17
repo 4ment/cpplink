@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <set>
@@ -39,8 +40,6 @@ constexpr uint64_t kRows = 12;
 //   surname   smith smith jones  green| green  brown -   | smith smith jones  white white
 //   dob       100   100   200    200  | 300    300   -   | 100   200   300    400    400
 using Split = std::vector<uint64_t>;
-const Split kTwoInputs = {0, 7, 12};
-const Split kThreeInputs = {0, 4, 7, 12};
 
 constexpr const char* kColumns = R"("columns":[
     {"name":"surname","type":"string"},
@@ -122,7 +121,8 @@ class LinkFixture : public ::testing::TestWithParam<Split> {
     std::unique_ptr<cpplink::RecordStore> store_;
 };
 
-INSTANTIATE_TEST_SUITE_P(Inputs, LinkFixture, ::testing::Values(kTwoInputs, kThreeInputs),
+INSTANTIATE_TEST_SUITE_P(Inputs, LinkFixture,
+                         ::testing::Values(Split{0, 7, 12}, Split{0, 4, 7, 12}),
                          [](const ::testing::TestParamInfo<Split>& info) {
                              return info.param.size() == 3 ? "Two" : "Three";
                          });
@@ -201,7 +201,8 @@ TEST_P(LinkFixture, ApproximateCountIsExactWhereNoSortIsNeededAndSaysSoWhereItIs
 
         cpplink::BlockingPlan link;
         Plan(config, cpplink::PairMode::kCrossDataset, &link);
-        const double share = CrossPairs() / static_cast<double>(kRows * (kRows - 1) / 2);
+        const double share =
+            2.0 * CrossPairs() / static_cast<double>(kRows * (kRows - 1));
         for (size_t s = 0; s < link.Size(); ++s) {
             bool exact = false;
             const uint64_t priced = link.ApproximatePairs(s, &exact);
@@ -213,8 +214,8 @@ TEST_P(LinkFixture, ApproximateCountIsExactWhereNoSortIsNeededAndSaysSoWhereItIs
                     << config << " source " << link.at(s).name;
             } else {
                 EXPECT_FALSE(exact) << config << " source " << link.at(s).name;
-                const double pooled = static_cast<double>(dedup.CountPairs(s));
-                EXPECT_EQ(priced, static_cast<uint64_t>(pooled * share + 0.5))
+                const auto pooled = static_cast<double>(dedup.CountPairs(s));
+                EXPECT_EQ(priced, static_cast<uint64_t>(std::llround(pooled * share)))
                     << config << " source " << link.at(s).name;
             }
         }
@@ -259,7 +260,7 @@ TEST_P(LinkFixture, AGroupSplitIntoRowRangesEmitsTheSamePairs) {
 TEST_P(LinkFixture, AllPairsInLinkModeIsTheCrossProduct) {
     cpplink::BlockingPlan plan;
     Plan(R"([{"type":"all_pairs"}])", cpplink::PairMode::kCrossDataset, &plan);
-    const uint64_t expected = static_cast<uint64_t>(CrossPairs());
+    const auto expected = static_cast<uint64_t>(CrossPairs());
     EXPECT_EQ(plan.CountPairs(0), expected);
     const PairSet pairs = Emitted(plan);
     EXPECT_EQ(pairs.size(), expected);
@@ -341,7 +342,7 @@ TEST_P(LinkFixture, PairSpaceIsTheCrossProductNotTheTriangle) {
             EXPECT_EQ(store_->DatasetOf(row), d);
             EXPECT_EQ(store_->DatasetEndFor(row), starts[d + 1]);
         }
-        const double size = static_cast<double>(starts[d + 1] - starts[d]);
+        const auto size = static_cast<double>(starts[d + 1] - starts[d]);
         within += size * (size - 1.0) / 2.0;
     }
     EXPECT_DOUBLE_EQ(store_->PairSpace(cpplink::PairMode::kAll), 12.0 * 11.0 / 2.0);
@@ -463,7 +464,7 @@ TEST(LinkSampling, RandomCrossPairsAreUniformOverThreeUnequalInputs) {
         << error;
     EXPECT_EQ(report.u_inputs, 3u);
 
-    const double cross = static_cast<double>(kBig * kSmall * 2 + kSmall * kSmall);
+    const auto cross = static_cast<double>(kBig * kSmall * 2 + kSmall * kSmall);
     const double exact = static_cast<double>(kSmall * kSmall) / cross;
     EXPECT_NEAR(model.comparisons[0].levels[0].u, exact, 0.001);
     EXPECT_NEAR(model.comparisons[0].levels[1].u, 1.0 - exact, 0.001);

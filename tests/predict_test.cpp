@@ -79,10 +79,12 @@ class PredictFixture : public ::testing::Test {
         // A skewed surname distribution so the term-frequency adjustment has a
         // real spread to work with, and four cities so blocking leaves work to do.
         std::vector<uint32_t> names;
+        names.reserve(40);
         for (int i = 0; i < 40; ++i) {
             names.push_back(surname.dict.Intern("name" + std::to_string(i)));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(4);
         for (int i = 0; i < 4; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
@@ -390,7 +392,7 @@ TEST_F(PredictFixture, VerboseRunPrintsThePlanAndReportsProgressToTheEnd) {
         cpplink::Predict(*store_, comparisons_, plan_, scorer, options, &report, &error));
     const std::string lines = progress.str();
     EXPECT_EQ(lines.find('\r'), std::string::npos) << lines;
-    EXPECT_EQ(lines.find("\033"), std::string::npos) << lines;
+    EXPECT_EQ(lines.find('\033'), std::string::npos) << lines;
     const size_t last = lines.rfind("100.0%");
     ASSERT_NE(last, std::string::npos) << lines;
     std::string final_line = lines.substr(last);

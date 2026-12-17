@@ -33,8 +33,11 @@ struct RawEdge {
     double weight;
 };
 
-const std::vector<RawEdge> kFirst = {{0, 1, 7, 30.5}, {1, 2, 9, 12.25}, {3, 4, 7, -4.5}};
-const std::vector<RawEdge> kSecond = {{5, 6, 11, 44.0}, {7, 11, 3, 8.125}};
+std::vector<RawEdge> FirstShard() {
+    return {{0, 1, 7, 30.5}, {1, 2, 9, 12.25}, {3, 4, 7, -4.5}};
+}
+
+std::vector<RawEdge> SecondShard() { return {{5, 6, 11, 44.0}, {7, 11, 3, 8.125}}; }
 
 class MergeFixture : public ::testing::Test {
    protected:
@@ -84,12 +87,12 @@ class MergeFixture : public ::testing::Test {
     std::filesystem::path BothShardSets(const std::string& name,
                                         cpplink::EdgeFormat format) const {
         const std::filesystem::path dir = MakeDir(name);
-        WriteShard(dir, "shard-000" + Suffix(format), format, kFirst);
-        WriteShard(dir, "shard-001" + Suffix(format), format, kSecond);
+        WriteShard(dir, std::string("shard-000") + Suffix(format), format, FirstShard());
+        WriteShard(dir, std::string("shard-001") + Suffix(format), format, SecondShard());
         return dir;
     }
 
-    static std::string Suffix(cpplink::EdgeFormat format) {
+    static const char* Suffix(cpplink::EdgeFormat format) {
         return format == cpplink::EdgeFormat::kBinary ? ".bin" : ".csv";
     }
 
@@ -123,11 +126,11 @@ TEST_F(MergeFixture, BinaryShardsBecomeOneCsvOfIds) {
     EXPECT_EQ(report.shards.size(), 2u);
     EXPECT_TRUE(report.ignored.empty());
     EXPECT_FALSE(report.row_indices);
-    EXPECT_EQ(report.read, kFirst.size() + kSecond.size());
+    EXPECT_EQ(report.read, FirstShard().size() + SecondShard().size());
     EXPECT_EQ(report.written, report.read);
 
     const std::vector<std::string> lines = ReadLines(options.out_path);
-    ASSERT_EQ(lines.size(), 1 + kFirst.size() + kSecond.size());
+    ASSERT_EQ(lines.size(), 1 + FirstShard().size() + SecondShard().size());
     EXPECT_EQ(lines[0], "id_a,id_b,gamma,match_weight,match_probability");
     // Shards are read in name order, so the merged file is the run concatenated.
     EXPECT_EQ(lines[1].rfind("r0,r1,7,30.500000,", 0), 0u);
@@ -153,8 +156,8 @@ TEST_F(MergeFixture, CsvShardsMergeToTheSameFileAsBinaryOnes) {
 
 TEST_F(MergeFixture, AutoPrefersBinaryAndLeavesTheCsvShardsAlone) {
     const auto dir = MakeDir("both");
-    WriteShard(dir, "shard-000.bin", cpplink::EdgeFormat::kBinary, kFirst);
-    WriteShard(dir, "shard-000.csv", cpplink::EdgeFormat::kCsv, kFirst);
+    WriteShard(dir, "shard-000.bin", cpplink::EdgeFormat::kBinary, FirstShard());
+    WriteShard(dir, "shard-000.csv", cpplink::EdgeFormat::kCsv, FirstShard());
     cpplink::MergeReport report;
     std::string error;
     const auto options = Options(dir, "merged.csv");
@@ -164,14 +167,14 @@ TEST_F(MergeFixture, AutoPrefersBinaryAndLeavesTheCsvShardsAlone) {
     EXPECT_EQ(report.shards.size(), 1u);
     EXPECT_EQ(report.ignored.size(), 1u);
     // The two shards are one run written twice, not two runs.
-    EXPECT_EQ(report.read, kFirst.size());
+    EXPECT_EQ(report.read, FirstShard().size());
 
     cpplink::MergeOptions wanted = options;
     wanted.source = cpplink::MergeSource::kCsv;
     wanted.out_path = (root_ / "from_csv.csv").string();
     ASSERT_TRUE(cpplink::MergeEdges(store_.get(), wanted, &report, &error)) << error;
     EXPECT_EQ(report.source, cpplink::MergeSource::kCsv);
-    EXPECT_EQ(report.read, kFirst.size());
+    EXPECT_EQ(report.read, FirstShard().size());
 }
 
 TEST_F(MergeFixture, ThresholdDropsTheEdgesBelowIt) {
@@ -196,7 +199,7 @@ TEST_F(MergeFixture, WithoutAStoreBinaryRowsKeepTheirIndices) {
 
     EXPECT_TRUE(report.row_indices);
     const std::vector<std::string> lines = ReadLines(options.out_path);
-    ASSERT_EQ(lines.size(), 1 + kFirst.size() + kSecond.size());
+    ASSERT_EQ(lines.size(), 1 + FirstShard().size() + SecondShard().size());
     EXPECT_EQ(lines[1].rfind("0,1,7,30.500000,", 0), 0u);
 }
 
@@ -208,7 +211,7 @@ TEST_F(MergeFixture, ParquetHoldsTheSameEdgesAsTheCsv) {
     cpplink::MergeReport report;
     std::string error;
     ASSERT_TRUE(cpplink::MergeEdges(store_.get(), options, &report, &error)) << error;
-    EXPECT_EQ(report.written, kFirst.size() + kSecond.size());
+    EXPECT_EQ(report.written, FirstShard().size() + SecondShard().size());
 
     auto input = arrow::io::ReadableFile::Open(options.out_path);
     ASSERT_TRUE(input.ok()) << input.status().message();

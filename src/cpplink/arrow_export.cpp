@@ -28,7 +28,7 @@ struct BatchBuilder::Column {
     BorrowedColumn borrow;
 
     void SetValid(bool valid) {
-        const size_t byte = static_cast<size_t>(length >> 3);
+        const auto byte = static_cast<size_t>(length >> 3);
         if (!valid && validity.empty()) {
             // Every row so far was valid: fill the bitmap in retroactively.
             validity.assign(byte + 1, 0xFF);
@@ -53,7 +53,7 @@ struct BatchBuilder::Column {
     }
 
     void PutBit(bool value) {
-        const size_t byte = static_cast<size_t>(length >> 3);
+        const auto byte = static_cast<size_t>(length >> 3);
         if (data.size() <= byte) data.push_back(0);
         if (value) data[byte] |= static_cast<uint8_t>(1u << (length & 7));
     }
@@ -129,8 +129,8 @@ void FillSchema(const BatchBuilder::Column& column, OwnedSchema* owner,
     if (column.child) {
         auto nested = std::make_unique<OwnedSchema>();
         nested->children.resize(1);
-        FillSchema(*column.child, nested.get(), &nested->children[0]);
-        nested->child_pointers = {&nested->children[0]};
+        FillSchema(*column.child, nested.get(), nested->children.data());
+        nested->child_pointers = {nested->children.data()};
         out->n_children = 1;
         out->children = nested->child_pointers.data();
         owner->nested.push_back(std::move(nested));
@@ -138,7 +138,7 @@ void FillSchema(const BatchBuilder::Column& column, OwnedSchema* owner,
     if (column.type == ExportType::kDictionary) {
         auto nested = std::make_unique<OwnedSchema>();
         nested->children.resize(1);
-        ArrowSchema* values = &nested->children[0];
+        ArrowSchema* values = nested->children.data();
         values->format = "U";
         values->name = "";
         values->metadata = nullptr;
@@ -191,7 +191,7 @@ void FillBorrowed(const BorrowedColumn& column, OwnedArray* owner, ArrowArray* o
         auto nested = std::make_unique<OwnedArray>();
         nested->children.resize(1);
         nested->buffers.reserve(1);
-        ArrowArray* values = &nested->children[0];
+        ArrowArray* values = nested->children.data();
         values->length = column.dictionary_size;
         values->null_count = 0;
         values->offset = 0;
@@ -244,8 +244,8 @@ void FillArray(BatchBuilder::Column* column, OwnedArray* owner, ArrowArray* out)
         auto nested = std::make_unique<OwnedArray>();
         nested->children.resize(1);
         nested->buffers.reserve(1);
-        FillArray(column->child.get(), nested.get(), &nested->children[0]);
-        nested->child_pointers = {&nested->children[0]};
+        FillArray(column->child.get(), nested.get(), nested->children.data());
+        nested->child_pointers = {nested->children.data()};
         out->n_children = 1;
         out->children = nested->child_pointers.data();
         owner->nested.push_back(std::move(nested));
@@ -293,6 +293,7 @@ size_t BatchBuilder::NumColumns() const { return columns_.size(); }
 
 std::vector<std::string> BatchBuilder::ColumnNames() const {
     std::vector<std::string> names;
+    names.reserve(columns_.size());
     for (const Column& column : columns_) names.push_back(column.name);
     return names;
 }

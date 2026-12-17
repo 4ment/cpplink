@@ -218,7 +218,7 @@ void PrintRecallReport(const RecallMetrics& metrics, std::ostream& out) {
         << "Marg PQ" << "\n";
     out << std::string(94, '-') << "\n";
     for (const SourceRecall& source : metrics.sources) {
-        const double cost = static_cast<double>(source.candidate_pairs);
+        const auto cost = static_cast<double>(source.candidate_pairs);
         out << std::left << std::setw(26) << Truncate(source.name, 25) << std::right
             << std::setw(12) << WithThousands(source.found) << std::setw(8)
             << Percent(source.found, total) << std::setw(16)
@@ -272,7 +272,8 @@ void WriteRecallJson(const RecallMetrics& metrics, std::ostream& out) {
     root["counted_union"] = metrics.counted_union;
     if (metrics.counted_union) root["candidate_union"] = metrics.candidate_union;
     root["candidates"] = metrics.UnionCandidates();
-    root["pair_completeness"] = Share(metrics.union_found, metrics.truth_pairs);
+    root["pair_completeness"] =
+        Share(metrics.union_found, static_cast<double>(metrics.truth_pairs));
     root["pair_quality"] =
         Share(metrics.union_found, static_cast<double>(metrics.UnionCandidates()));
     root["reduction_ratio"] =
@@ -287,7 +288,8 @@ void WriteRecallJson(const RecallMetrics& metrics, std::ostream& out) {
         item["found"] = source.found;
         item["first_to"] = source.first_to;
         item["candidate_pairs"] = source.candidate_pairs;
-        item["pair_completeness"] = Share(source.found, metrics.truth_pairs);
+        item["pair_completeness"] =
+            Share(source.found, static_cast<double>(metrics.truth_pairs));
         item["pair_quality"] =
             Share(source.found, static_cast<double>(source.candidate_pairs));
         item["marginal_pair_quality"] =
@@ -323,8 +325,10 @@ bool KeyAndFrequency(const BoundSource& source, uint64_t row, uint64_t* key,
     if (source.booleans != nullptr) {
         const int8_t value = source.booleans->values[row];
         if (value == kNullBoolean) return false;
-        *key = static_cast<uint64_t>(value);
-        *frequency = source.booleans->tf[static_cast<size_t>(value)];
+        // 0 or 1 once the null is gone.
+        const auto at = static_cast<uint8_t>(value);
+        *key = at;
+        *frequency = source.booleans->tf[at];
         return true;
     }
     return false;

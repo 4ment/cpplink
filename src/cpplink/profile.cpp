@@ -184,7 +184,7 @@ std::vector<uint32_t> ValuesOf(const std::unordered_map<uint64_t, uint32_t>& cou
 double CollisionsIn(const std::vector<uint32_t>& counts) {
     double collisions = 0.0;
     for (uint32_t count : counts) {
-        const double c = static_cast<double>(count);
+        const auto c = static_cast<double>(count);
         collisions += c * (c - 1.0);
     }
     return collisions;
@@ -255,7 +255,7 @@ void Summarise(const JointTable& table, double match_rate, ColumnPairProfile* pa
     const std::vector<uint32_t> right = ValuesOf(table.right);
     const std::vector<uint32_t> joint = ValuesOf(table.joint);
 
-    const double rows = static_cast<double>(table.rows);
+    const auto rows = static_cast<double>(table.rows);
     pair->determines_right = DeterminationShare(table.joint, true, table.rows);
     pair->determines_left = DeterminationShare(table.joint, false, table.rows);
     pair->left_distinct_share = static_cast<double>(table.left.size()) / rows;
@@ -411,10 +411,9 @@ struct AnchorCounts {
 
 bool AgreesOn(const std::vector<ScalarView>& views, const std::vector<size_t>& anchor,
               uint64_t a, uint64_t b) {
-    for (size_t column : anchor) {
-        if (views[column].Key(a) != views[column].Key(b)) return false;
-    }
-    return true;
+    return std::all_of(anchor.begin(), anchor.end(), [&](size_t column) {
+        return views[column].Key(a) == views[column].Key(b);
+    });
 }
 
 // Two columns of a session's learnable set, and where their counts belong.
@@ -600,7 +599,7 @@ void BuildMatchSide(const RecordStore& store, const ProfileOptions& options,
             joint += counts[sess].pair_joint[p];
         }
         if (both < kMinAnchorPairs || left == 0 || right == 0 || joint == 0) continue;
-        const double total = static_cast<double>(both);
+        const auto total = static_cast<double>(both);
         known[p] = 1;
         coupling[p] = Log2((static_cast<double>(joint) * total) /
                            (static_cast<double>(left) * static_cast<double>(right)));
@@ -719,7 +718,7 @@ void BuildMatchSide(const RecordStore& store, const ProfileOptions& options,
         }
         pair.m_pairs = both;
         if (both < kMinAnchorPairs) continue;
-        const double total = static_cast<double>(both);
+        const auto total = static_cast<double>(both);
         pair.m_left = static_cast<double>(left) / total;
         pair.m_right = static_cast<double>(right) / total;
         pair.m_joint = static_cast<double>(joint) / total;
@@ -801,7 +800,7 @@ void BuildTruthSide(const RecordStore& store, const TruthPairs& truth,
         ColumnPairProfile& pair = report->pairs[p];
         pair.truth_m_pairs = pair_both[p];
         if (pair_both[p] < kMinAnchorPairs) continue;
-        const double total = static_cast<double>(pair_both[p]);
+        const auto total = static_cast<double>(pair_both[p]);
         pair.truth_m_left = static_cast<double>(pair_left[p]) / total;
         pair.truth_m_right = static_cast<double>(pair_right[p]) / total;
         pair.truth_m_joint = static_cast<double>(pair_joint[p]) / total;
@@ -831,7 +830,7 @@ void BuildTruthSide(const RecordStore& store, const TruthPairs& truth,
 
     report->truthed = true;
     report->truth_pairs = pairs;
-    const double walked = static_cast<double>(pairs);
+    const auto walked = static_cast<double>(pairs);
     double error = 0.0;
     size_t scored = 0;
     for (ColumnMatchProfile& match : report->matches) {
@@ -1064,7 +1063,7 @@ ProfileReport BuildProfile(const RecordStore& store, PairMode mode,
             // one. Floor it at one collision so the ceiling is reported as the
             // bound it is rather than dropped out of the ledger.
             if (column.collision <= 0.0) {
-                const double present = static_cast<double>(column.present);
+                const auto present = static_cast<double>(column.present);
                 column.collision = 1.0 / (present * (present - 1.0));
                 column.bits_floored = true;
             }
@@ -1115,7 +1114,7 @@ ProfileReport BuildProfile(const RecordStore& store, PairMode mode,
         report.threads = std::min<unsigned>(ResolveThreads(options.threads),
                                             static_cast<unsigned>(report.pairs.size()));
         std::atomic<size_t> next{0};
-        const auto worker = [&]() {
+        const auto worker = [&] {
             for (;;) {
                 const size_t index = next.fetch_add(1);
                 if (index >= report.pairs.size()) return;

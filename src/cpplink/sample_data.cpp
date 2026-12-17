@@ -36,8 +36,8 @@ constexpr double kGenderNullRate = 0.03;
 
 size_t DrawDomain(std::mt19937_64* rng) {
     std::uniform_real_distribution<double> uniform(0.0, 1.0);
-    const size_t rank = static_cast<size_t>(std::pow(uniform(*rng), kDomainSkew) *
-                                            static_cast<double>(kDomainCount));
+    const auto rank = static_cast<size_t>(std::pow(uniform(*rng), kDomainSkew) *
+                                          static_cast<double>(kDomainCount));
     return std::min(rank, kDomainCount - 1);
 }
 
@@ -89,8 +89,8 @@ class Vocabulary {
     const std::string& Sample(std::mt19937_64* rng) const {
         std::uniform_real_distribution<double> uniform(0.0, 1.0);
         const double u = uniform(*rng);
-        const size_t rank = static_cast<size_t>(std::pow(u, exponent_) *
-                                                static_cast<double>(words_.size()));
+        const auto rank = static_cast<size_t>(std::pow(u, exponent_) *
+                                              static_cast<double>(words_.size()));
         return words_[std::min(rank, words_.size() - 1)];
     }
 
@@ -161,7 +161,7 @@ class Generator {
 
     // A plausible duplicate: typos, a dropped field, jittered coordinates, and an
     // address that moved provider.
-    SampleRecord Corrupt(SampleRecord record, std::mt19937_64* rng) const {
+    static SampleRecord Corrupt(SampleRecord record, std::mt19937_64* rng) {
         std::uniform_real_distribution<double> chance(0.0, 1.0);
         if (chance(*rng) < 0.45) Typo(&record.last_name, rng);
         if (chance(*rng) < 0.30) Typo(&record.first_name, rng);
@@ -348,7 +348,7 @@ bool GenerateInto(const SampleOptions& options,
             original = pick(planner);
             base = base_of[original];
             base_of[index] = static_cast<uint32_t>(base);
-            record = generator.Corrupt(generator.Make(base), &planner);
+            record = Generator::Corrupt(generator.Make(base), &planner);
             duplicate = true;
         }
         if (duplicate && truth.is_open()) {

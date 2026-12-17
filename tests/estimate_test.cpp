@@ -88,14 +88,16 @@ class EstimateFixture : public ::testing::Test {
             "thomas", "walker",  "green", "hall",   "wood",   "harris", "martin",
             "clarke", "jackson", "white", "moore",  "bell",   "cooper"};
         std::vector<uint32_t> surnames;
-        for (uint32_t i = 0; i < kSurnames; ++i) {
-            surnames.push_back(surname.dict.Intern(kNames[i]));
+        for (const char* const name : kNames) {
+            surnames.push_back(surname.dict.Intern(name));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(kCities);
         for (uint32_t i = 0; i < kCities; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
         std::vector<uint32_t> postcodes;
+        postcodes.reserve(kPostcodes);
         for (uint32_t i = 0; i < kPostcodes; ++i) {
             postcodes.push_back(postcode.dict.Intern("pc" + std::to_string(i)));
         }
@@ -136,7 +138,7 @@ class EstimateFixture : public ::testing::Test {
         options_.seed = 7;
     }
 
-    bool Run() {
+    bool RunEstimate() {
         std::string error;
         const bool ok = cpplink::Estimate(*store_, comparisons_, plan_, options_, &model_,
                                           &report_, &error);
@@ -181,12 +183,12 @@ class EstimateFixture : public ::testing::Test {
 // 1,200 rows, where the wrong denominator reads u seven times too large and costs
 // the strongest comparison in the schema 2.8 bits of weight.
 TEST_F(EstimateFixture, ExactLevelUComesFromTheTermFrequenciesExactly) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
 
     const auto& email = std::get<cpplink::StringColumn>(store_->column(0));
     double expected = 0.0;
     for (const uint32_t frequency : email.tf) {
-        const double count = static_cast<double>(frequency);
+        const auto count = static_cast<double>(frequency);
         expected += count * (count - 1.0);
     }
     expected /= static_cast<double>(kRecords) * (kRecords - 1);
@@ -199,7 +201,7 @@ TEST_F(EstimateFixture, ExactLevelUComesFromTheTermFrequenciesExactly) {
 }
 
 TEST_F(EstimateFixture, EveryComparisonsLevelsSumToOne) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     for (const cpplink::ModelComparison& comparison : model_.comparisons) {
         double total = 0.0;
         for (const cpplink::ModelLevel& level : comparison.levels) total += level.u;
@@ -210,7 +212,7 @@ TEST_F(EstimateFixture, EveryComparisonsLevelsSumToOne) {
 // The data has no missing value anywhere, so the null level is not a probability
 // to be sampled: it is zero, and the closed form has to say so.
 TEST_F(EstimateFixture, NullLevelUIsCountedNotSampled) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     const cpplink::ModelLevel& level = Comparison("email").levels[0];
     EXPECT_TRUE(level.u_exact);
     EXPECT_LT(level.u, 1e-11);
@@ -219,7 +221,7 @@ TEST_F(EstimateFixture, NullLevelUIsCountedNotSampled) {
 // Blocking on email reaches only the planted pairs, so the session is close to a
 // deterministic rule and its m is the agreement rate among known duplicates.
 TEST_F(EstimateFixture, EmailSessionRecoversTheAgreementRateAmongDuplicates) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     const cpplink::SessionReport& session = Session("email");
     EXPECT_EQ(session.enumerated, kPlanted);
     ASSERT_TRUE(session.merged);
@@ -236,7 +238,7 @@ TEST_F(EstimateFixture, EmailSessionRecoversTheAgreementRateAmongDuplicates) {
 // Blocking on city buries 66 matches in roughly 180,000 pairs, which is the case
 // EM actually exists for: the split has to come out of the pattern counts.
 TEST_F(EstimateFixture, CitySessionSeparatesMatchesFromABlockOfMostlyNonMatches) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     const cpplink::SessionReport& session = Session("city");
     EXPECT_TRUE(session.merged);
     EXPECT_TRUE(session.converged);
@@ -268,7 +270,7 @@ TEST_F(EstimateFixture, CitySessionSeparatesMatchesFromABlockOfMostlyNonMatches)
 // A session cannot estimate the comparison it blocked on: gamma is constant there
 // by construction. Every column therefore has to be covered by another session.
 TEST_F(EstimateFixture, EachSessionHoldsOutTheColumnItBlockedOn) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     EXPECT_EQ(Session("email").excluded, std::vector<std::string>{"email"});
     EXPECT_EQ(Session("city").excluded, std::vector<std::string>{"city"});
     EXPECT_EQ(Comparison("email").sessions, 1u);
@@ -281,7 +283,7 @@ TEST_F(EstimateFixture, EachSessionHoldsOutTheColumnItBlockedOn) {
 // block, which blocking raised on purpose. lambda has to be put back on the full
 // pair count.
 TEST_F(EstimateFixture, LambdaIsPutBackOnTheFullPairCount) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     const double all_pairs = kRecords * (kRecords - 1.0) / 2.0;
     EXPECT_LT(model_.lambda, 1e-3);
     EXPECT_NEAR(model_.lambda, kPlanted / all_pairs, 0.5 * kPlanted / all_pairs);
@@ -291,7 +293,7 @@ TEST_F(EstimateFixture, LambdaIsPutBackOnTheFullPairCount) {
 
 TEST_F(EstimateFixture, GivenLambdaOverridesTheDerivedOne) {
     options_.lambda = 1e-5;
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     EXPECT_DOUBLE_EQ(model_.lambda, 1e-5);
     EXPECT_EQ(model_.lambda_basis, "given on the command line");
 }
@@ -299,7 +301,7 @@ TEST_F(EstimateFixture, GivenLambdaOverridesTheDerivedOne) {
 // Agreement must be worth positive evidence and disagreement negative, or the
 // model is inverted and nothing downstream of it means anything.
 TEST_F(EstimateFixture, AgreementWeighsMoreThanDisagreement) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     for (const cpplink::ModelComparison& comparison : model_.comparisons) {
         const cpplink::ModelLevel& last = comparison.levels.back();
         for (size_t l = 0; l + 1 < comparison.levels.size(); ++l) {
@@ -391,9 +393,12 @@ class TieFixture : public ::testing::Test {
         for (uint64_t row = 0; row < kTieRecords; ++row) {
             const std::string one = "f" + std::to_string(first[row]);
             const std::string two = "l" + std::to_string(last[row]);
+            std::string both = one;
+            both += '_';
+            both += two;
             c0.ids.push_back(c0.dict.Intern(one));
             c1.ids.push_back(c1.dict.Intern(two));
-            c2.ids.push_back(c2.dict.Intern(one + "_" + two));
+            c2.ids.push_back(c2.dict.Intern(both));
             c3.ids.push_back(c3.dict.Intern("p" + std::to_string(place[row])));
             c4.ids.push_back(c4.dict.Intern("j" + std::to_string(job[row])));
             store_->mutable_ids().Append("r" + std::to_string(row));
@@ -418,8 +423,8 @@ class TieFixture : public ::testing::Test {
         return report;
     }
 
-    const cpplink::SessionReport& Session(const cpplink::EstimateReport& report,
-                                          const std::string& column) const {
+    static const cpplink::SessionReport& Session(const cpplink::EstimateReport& report,
+                                                 const std::string& column) {
         for (const cpplink::SessionReport& session : report.sessions) {
             if (session.column == column) return session;
         }
@@ -474,7 +479,7 @@ TEST_F(TieFixture, WithoutItTheMatchRateRunsAway) {
 // one is built to be conditionally independent, and this is the regression guard
 // that it stays that way.
 TEST_F(EstimateFixture, IndependentColumnsAreNeverTiedOut) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     for (const cpplink::SessionReport& session : report_.sessions) {
         EXPECT_TRUE(session.tied.empty())
             << session.column << " tied out " << session.tied.front();
@@ -591,7 +596,7 @@ TEST_F(EstimateFixture, RefusesToEstimateWithoutComparisons) {
 }
 
 TEST_F(EstimateFixture, ReportNamesTheSessionsAndWhatTheyHeldOut) {
-    ASSERT_TRUE(Run()) << message_;
+    ASSERT_TRUE(RunEstimate()) << message_;
     std::ostringstream out;
     cpplink::PrintEstimateReport(report_, out);
     const std::string text = out.str();

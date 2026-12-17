@@ -66,8 +66,8 @@ class ProfileFixture : public ::testing::Test {
         for (uint64_t row = 0; row < kRecords; ++row) {
             seed_x = seed_x * 6364136223846793005ull + 1442695040888963407ull;
             seed_y = seed_y * 6364136223846793005ull + 1442695040888963407ull;
-            const uint32_t x = static_cast<uint32_t>((seed_x >> 33) % kWideValues);
-            const uint32_t y = static_cast<uint32_t>((seed_y >> 33) % kWideValues);
+            const auto x = static_cast<uint32_t>((seed_x >> 33) % kWideValues);
+            const auto y = static_cast<uint32_t>((seed_y >> 33) % kWideValues);
             const std::string x_value = "x" + std::to_string(x);
             column[0]->ids.push_back(column[0]->dict.Intern(x_value));
             column[1]->ids.push_back(column[1]->dict.Intern("y" + std::to_string(y)));
@@ -89,15 +89,15 @@ class ProfileFixture : public ::testing::Test {
     // The fixture plants no duplicates, so the match rate is set to the smallest
     // thing it can be rather than to the one-per-record default, which would
     // refuse every joint in the file.
-    cpplink::ProfileOptions Options() const {
+    static cpplink::ProfileOptions Options() {
         cpplink::ProfileOptions options;
         options.expected_matches = 1;
         options.threads = 1;
         return options;
     }
 
-    const cpplink::ColumnProfile& ColumnNamed(const cpplink::ProfileReport& report,
-                                              const std::string& name) const {
+    static const cpplink::ColumnProfile& ColumnNamed(const cpplink::ProfileReport& report,
+                                                     const std::string& name) {
         for (const cpplink::ColumnProfile& column : report.columns) {
             if (column.name == name) return column;
         }
@@ -105,9 +105,9 @@ class ProfileFixture : public ::testing::Test {
         return report.columns.front();
     }
 
-    const cpplink::ColumnPairProfile& PairNamed(const cpplink::ProfileReport& report,
-                                                const std::string& left,
-                                                const std::string& right) const {
+    static const cpplink::ColumnPairProfile& PairNamed(
+        const cpplink::ProfileReport& report, const std::string& left,
+        const std::string& right) {
         for (const cpplink::ColumnPairProfile& pair : report.pairs) {
             if (pair.left_name == left && pair.right_name == right) return pair;
         }
@@ -142,7 +142,7 @@ TEST_F(ProfileFixture, UniqueColumnBitsAreAFloor) {
     const cpplink::ColumnProfile& wide = ColumnNamed(report, "wide");
     EXPECT_TRUE(wide.scored);
     EXPECT_TRUE(wide.bits_floored);
-    const double records = static_cast<double>(kRecords);
+    const auto records = static_cast<double>(kRecords);
     EXPECT_NEAR(wide.bits, std::log2(records * (records - 1)), 1e-9);
 }
 
@@ -352,13 +352,11 @@ class AnchorFixture : public ::testing::Test {
     void Emit(const Record& record) {
         static const char* const kPrefix[5] = {"a", "b", "c", "s", "l"};
         for (size_t i = 0; i < 5; ++i) {
-            cpplink::StringColumn& column =
-                std::get<cpplink::StringColumn>(store_->mutable_column(i));
+            auto& column = std::get<cpplink::StringColumn>(store_->mutable_column(i));
             column.ids.push_back(
                 column.dict.Intern(kPrefix[i] + std::to_string(record[i])));
         }
-        cpplink::StringColumn& coarse =
-            std::get<cpplink::StringColumn>(store_->mutable_column(5));
+        auto& coarse = std::get<cpplink::StringColumn>(store_->mutable_column(5));
         coarse.ids.push_back(
             coarse.dict.Intern("g" + std::to_string(record[0] % kCoarseClasses)));
         store_->mutable_ids().Append("r" + std::to_string(emitted_++));
@@ -366,15 +364,15 @@ class AnchorFixture : public ::testing::Test {
 
     // One planted duplicate per original, which is what the prior odds have to be
     // told: the default of one per record would double the match rate.
-    cpplink::ProfileOptions Options() const {
+    static cpplink::ProfileOptions Options() {
         cpplink::ProfileOptions options;
         options.expected_matches = kPlantedPairs;
         options.threads = 1;
         return options;
     }
 
-    const cpplink::ColumnMatchProfile& MatchNamed(const cpplink::ProfileReport& report,
-                                                  const std::string& name) const {
+    static const cpplink::ColumnMatchProfile& MatchNamed(
+        const cpplink::ProfileReport& report, const std::string& name) {
         for (const cpplink::ColumnMatchProfile& match : report.matches) {
             if (match.name == name) return match;
         }
@@ -382,9 +380,9 @@ class AnchorFixture : public ::testing::Test {
         return report.matches.front();
     }
 
-    const cpplink::ColumnPairProfile& PairNamed(const cpplink::ProfileReport& report,
-                                                const std::string& left,
-                                                const std::string& right) const {
+    static const cpplink::ColumnPairProfile& PairNamed(
+        const cpplink::ProfileReport& report, const std::string& left,
+        const std::string& right) {
         for (const cpplink::ColumnPairProfile& pair : report.pairs) {
             if (pair.left_name == left && pair.right_name == right) return pair;
         }

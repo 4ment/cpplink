@@ -179,14 +179,16 @@ TEST_F(RoundTrip, ListContainsAlignsTwoDictionariesOverLoadedData) {
     for (uint64_t a = 0; a < 400; ++a) {
         for (uint64_t b = a + 1; b < 400; ++b) {
             const bool contains = held(a, b) || held(b, a);
-            const bool null = names.ids[a] == cpplink::kNullId &&
-                              tokens.offsets[a + 1] == tokens.offsets[a];
-            const uint8_t expected = null ? 0
-                                     : names.ids[b] == cpplink::kNullId &&
-                                             tokens.offsets[b + 1] == tokens.offsets[b]
-                                         ? 0
-                                     : contains ? 1
-                                                : 2;
+            const bool null_a = names.ids[a] == cpplink::kNullId &&
+                                tokens.offsets[a + 1] == tokens.offsets[a];
+            const bool null_b = names.ids[b] == cpplink::kNullId &&
+                                tokens.offsets[b + 1] == tokens.offsets[b];
+            uint8_t expected = 2;
+            if (null_a || null_b) {
+                expected = 0;
+            } else if (contains) {
+                expected = 1;
+            }
             ASSERT_EQ(comparisons.EvaluateOne(0, a, b), expected) << a << "," << b;
             if (expected == 1) ++fired;
         }
@@ -258,10 +260,14 @@ TEST_F(RoundTrip, PairwiseLevelsAgreeWithTheTextOverLoadedData) {
             int edits = 0;
             double similarity = 0.0;
             if (!empty) closest(a, b, &edits, &similarity);
-            const uint8_t expected = empty               ? 0
-                                     : edits <= 1        ? 1
-                                     : similarity >= 0.9 ? 2
-                                                         : 3;
+            uint8_t expected = 3;
+            if (empty) {
+                expected = 0;
+            } else if (edits <= 1) {
+                expected = 1;
+            } else if (similarity >= 0.9) {
+                expected = 2;
+            }
             ASSERT_EQ(comparisons.EvaluateOne(0, a, b), expected) << a << "," << b;
             if (expected == 1) ++levenshtein;
             if (expected == 2) ++jaro;
@@ -343,11 +349,16 @@ TEST_F(RoundTrip, FuzzyMembershipAgreesWithTheTextOverLoadedData) {
                 direction(a, b, &edits, &similarity);
                 direction(b, a, &edits, &similarity);
             }
-            const uint8_t expected = (null_a || null_b)   ? 0
-                                     : edits == 0         ? 1
-                                     : edits == 1         ? 2
-                                     : similarity >= 0.92 ? 3
-                                                          : 4;
+            uint8_t expected = 4;
+            if (null_a || null_b) {
+                expected = 0;
+            } else if (edits == 0) {
+                expected = 1;
+            } else if (edits == 1) {
+                expected = 2;
+            } else if (similarity >= 0.92) {
+                expected = 3;
+            }
             ASSERT_EQ(comparisons.EvaluateOne(0, a, b), expected) << a << "," << b;
             if (expected == 1) ++contains;
             if (expected == 2) ++levenshtein;
@@ -427,7 +438,8 @@ TEST_F(RoundTrip, GenderIsATwoValuedStringWithNullsAndBothValues) {
     ASSERT_EQ(gender.ids.size(), 4000u);
     ASSERT_EQ(gender.tf.size(), 2u);
     EXPECT_EQ(store.DistinctValues(0), 2u);
-    const std::string a(gender.dict.Value(0)), b(gender.dict.Value(1));
+    const std::string a(gender.dict.Value(0));
+    const std::string b(gender.dict.Value(1));
     EXPECT_TRUE((a == "F" && b == "M") || (a == "M" && b == "F")) << a << " " << b;
     // Missing on a few percent of rows, and otherwise close to even.
     const double nulls = static_cast<double>(store.NullCount(0)) / 4000.0;
@@ -496,7 +508,7 @@ TEST_F(RoundTrip, SomeDuplicatesKeepTheirUsernameUnderAnotherDomain) {
                               << " reached a fuzzy or else level";
         }
     }
-    const double total = static_cast<double>(truth.rows.size());
+    const auto total = static_cast<double>(truth.rows.size());
     EXPECT_NEAR(static_cast<double>(missing) / total, 0.35, 0.05);
     EXPECT_NEAR(static_cast<double>(moved) / total, 0.65 * 0.25, 0.05);
     EXPECT_NEAR(static_cast<double>(whole) / total, 0.65 * 0.75, 0.05);

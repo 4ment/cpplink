@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cctype>
 #include <iomanip>
+#include <iterator>
+#include <numeric>
 #include <ostream>
 #include <string>
 #include <unordered_map>
@@ -235,10 +237,10 @@ std::string NormalizeName(const std::string& name) {
     std::string out;
     bool pending = false;
     for (size_t i = 0; i < name.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(name[i]);
+        const auto c = static_cast<unsigned char>(name[i]);
         if (std::isalnum(c)) {
-            const bool camel = std::isupper(c) && i > 0 &&
-                               std::islower(static_cast<unsigned char>(name[i - 1]));
+            const bool camel = std::isupper(c) != 0 && i > 0 &&
+                               std::islower(static_cast<unsigned char>(name[i - 1])) != 0;
             if ((pending || camel) && !out.empty()) out.push_back('_');
             out.push_back(static_cast<char>(std::tolower(c)));
             pending = false;
@@ -435,13 +437,12 @@ const char* RoleName(Role role) {
 }
 
 bool ParseRole(const std::string& name, Role* role) {
-    for (const RoleEntry& entry : kRoleNames) {
-        if (name == entry.name) {
-            *role = entry.role;
-            return true;
-        }
-    }
-    return false;
+    const auto* const entry =
+        std::find_if(std::begin(kRoleNames), std::end(kRoleNames),
+                     [&](const RoleEntry& known) { return name == known.name; });
+    if (entry == std::end(kRoleNames)) return false;
+    *role = entry->role;
+    return true;
 }
 
 std::string KnownRoles() {
@@ -523,16 +524,17 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
                 if (candidate.name == column.name) match = &candidate;
             }
             if (match == nullptr) {
-                *error = "column \"" + column.name + "\" is in " + path + " but not in " +
-                         other_name +
-                         "; a link needs the same columns "
-                         "in every input";
+                *error = "column \"" + column.name + "\" is in " + path;
+                *error += " but not in " + other_name;
+                *error += "; a link needs the same columns in every input";
                 return false;
             }
             if (column.readable && (!match->readable || match->type != column.type)) {
-                *error = "column \"" + column.name + "\" is " + column.arrow_type +
-                         " in " + path + " and " + match->arrow_type + " in " +
-                         other_name + "; cast one so both read as the same type";
+                *error = "column \"" + column.name + "\" is " + column.arrow_type;
+                *error += " in " + path;
+                *error += " and " + match->arrow_type;
+                *error += " in " + other_name;
+                *error += "; cast one so both read as the same type";
                 return false;
             }
         }
@@ -559,8 +561,9 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
     for (const auto& [column, role_name] : options.roles) {
         Role role = Role::kText;
         if (!ParseRole(role_name, &role)) {
-            *error = "unknown role \"" + role_name + "\" for column \"" + column +
-                     "\" (expected " + KnownRoles() + ")";
+            *error = "unknown role \"" + role_name;
+            *error += "\" for column \"" + column;
+            *error += "\" (expected " + KnownRoles() + ")";
             return false;
         }
         given[column] = role;
@@ -579,14 +582,17 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
             given.erase(it);
         }
         if (!options.unique_id.empty()) {
-            column.role = column.name == options.unique_id ? Role::kId
-                          : column.role == Role::kId       ? Role::kText
-                                                           : column.role;
+            if (column.name == options.unique_id) {
+                column.role = Role::kId;
+            } else if (column.role == Role::kId) {
+                column.role = Role::kText;
+            }
         }
         draft.columns.push_back(column);
     }
     for (const auto& [column, role] : given) {
-        *error = "--role names column \"" + column + "\", which is not in " + path;
+        *error = "--role names column \"" + column;
+        *error += "\", which is not in " + path;
         return false;
     }
     if (!options.unique_id.empty()) {
@@ -614,7 +620,7 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
         }
     }
     if (schema.unique_id.empty()) {
-        draft.notes.push_back(
+        draft.notes.emplace_back(
             "no id column was found, so records are named by row index; --id names "
             "one");
     }
@@ -642,8 +648,8 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
 
     // One comparison per column, in role order, with the two halves of a
     // coordinate pair folded into one. What each role gets is LadderFor.
-    std::vector<size_t> order;
-    for (size_t i = 0; i < draft.columns.size(); ++i) order.push_back(i);
+    std::vector<size_t> order(draft.columns.size());
+    std::iota(order.begin(), order.end(), size_t{0});
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
         return Priority(draft.columns[a].role) < Priority(draft.columns[b].role);
     });
@@ -722,15 +728,15 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
     // The packed pattern is a uint32. The comparisons are in priority order, so
     // what does not fit is the weakest evidence, and the report names it.
     uint8_t width = 0;
-    for (size_t i = 0; i < comparisons.size(); ++i) {
-        const uint8_t bits = BitsFor(comparisons[i].levels.size());
+    for (const ComparisonSpec& comparison : comparisons) {
+        const uint8_t bits = BitsFor(comparison.levels.size());
         if (width + bits > 32) {
-            draft.notes.push_back("comparison \"" + comparisons[i].name +
+            draft.notes.push_back("comparison \"" + comparison.name +
                                   "\" was left out: the packed pattern is full at 32 "
                                   "bits; merge levels or drop a comparison to make "
                                   "room");
             for (DraftColumn& column : draft.columns) {
-                const auto& columns = comparisons[i].columns;
+                const auto& columns = comparison.columns;
                 if (std::find(columns.begin(), columns.end(), column.name) !=
                     columns.end()) {
                     column.note = "not compared: the packed pattern is full at 32 bits";
@@ -739,7 +745,7 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
             continue;
         }
         width = static_cast<uint8_t>(width + bits);
-        schema.comparisons.push_back(comparisons[i]);
+        schema.comparisons.push_back(comparison);
     }
 
     // Blocking. Identifiers block on exact agreement, which is free and strong;
@@ -790,7 +796,7 @@ bool DraftSchemaFrom(const std::vector<DescribedInput>& inputs,
         schema.blocking.push_back(window);
     }
     if (schema.blocking.empty()) {
-        draft.notes.push_back(
+        draft.notes.emplace_back(
             "no column carries a blocking source; name one with --role, or run the "
             "plan-building commands with --all-pairs");
     }
@@ -935,7 +941,7 @@ void PrintDraftReport(const DraftReport& report, std::ostream& out) {
         << std::setw(13) << "Type" << std::setw(14) << "Role" << "Comparison\n";
     for (const DraftColumn& column : report.columns) {
         std::string role = RoleName(column.role);
-        if (column.role_given) role += "*";
+        if (column.role_given) role += '*';
         out << std::left << std::setw(static_cast<int>(width) + 2) << column.name
             << std::setw(13) << (column.readable ? ColumnTypeName(column.type) : "-")
             << std::setw(14) << role << column.note << "\n";

@@ -156,8 +156,8 @@ class SimplifyFixture : public ::testing::Test {
         return BuildSimplify(*store_, comparisons_, plan_, model_, options);
     }
 
-    const cpplink::ComparisonSimplify& Of(const cpplink::SimplifyReport& report,
-                                          const std::string& name) const {
+    static const cpplink::ComparisonSimplify& Of(const cpplink::SimplifyReport& report,
+                                                 const std::string& name) {
         for (const cpplink::ComparisonSimplify& item : report.comparisons) {
             if (item.name == name) return item;
         }
@@ -165,8 +165,8 @@ class SimplifyFixture : public ::testing::Test {
         return report.comparisons.front();
     }
 
-    const cpplink::LevelMerge* Test(const cpplink::ComparisonSimplify& item,
-                                    size_t upper) const {
+    static const cpplink::LevelMerge* Test(const cpplink::ComparisonSimplify& item,
+                                           size_t upper) {
         for (const cpplink::LevelMerge& test : item.tests) {
             if (test.upper == upper) return &test;
         }

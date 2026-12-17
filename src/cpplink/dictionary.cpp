@@ -25,7 +25,7 @@ std::string_view Dictionary::Store(std::string_view value) {
     char* dest = chunks_.back().get() + chunk_used_;
     std::memcpy(dest, value.data(), value.size());
     chunk_used_ += value.size();
-    return std::string_view(dest, value.size());
+    return {dest, value.size()};
 }
 
 uint32_t Dictionary::Intern(std::string_view value) {
@@ -33,7 +33,7 @@ uint32_t Dictionary::Intern(std::string_view value) {
     if (it != index_.end()) return it->second;
 
     const std::string_view stored = Store(value);
-    const uint32_t id = static_cast<uint32_t>(entries_.size());
+    const auto id = static_cast<uint32_t>(entries_.size());
     entries_.push_back(stored);
     index_.emplace(stored, id);
     text_bytes_ += stored.size();
@@ -42,7 +42,7 @@ uint32_t Dictionary::Intern(std::string_view value) {
 
 uint32_t Dictionary::Adopt(std::string_view value) {
     const std::string_view stored = Store(value);
-    const uint32_t id = static_cast<uint32_t>(entries_.size());
+    const auto id = static_cast<uint32_t>(entries_.size());
     entries_.push_back(stored);
     text_bytes_ += stored.size();
     return id;

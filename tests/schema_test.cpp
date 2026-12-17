@@ -266,10 +266,10 @@ TEST_F(ComparisonConfig, RefusesAPatternWiderThanAUint32) {
         {"type":"jaro_winkler","threshold":0.9},{"type":"else"}]})";
     std::string many = "[";
     for (int i = 0; i < 11; ++i) {  // 11 comparisons x 3 bits = 33
-        if (i > 0) many += ",";
+        if (i > 0) many += ',';
         many += one;
     }
-    many += "]";
+    many += ']';
     EXPECT_FALSE(Parse(many));
     EXPECT_NE(error_.find("33 bits"), std::string::npos);
 }

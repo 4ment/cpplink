@@ -4,6 +4,7 @@
 #include "cpplink/blocking.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -25,7 +26,7 @@ uint64_t PairsIn(uint64_t group) { return group * (group - 1) / 2; }
 
 }  // namespace
 
-const std::vector<uint32_t>* BlockingPlan::Frequencies(const BoundSource& source) const {
+const std::vector<uint32_t>* BlockingPlan::Frequencies(const BoundSource& source) {
     if (source.strings != nullptr) return &source.strings->tf;
     if (source.lists != nullptr) return &source.lists->tf;
     if (source.dates != nullptr) return &source.dates->tf;
@@ -56,7 +57,7 @@ uint64_t BlockingPlan::KeyOf(size_t source_index, uint64_t row) const {
     if (source.dates != nullptr) {
         const int32_t value = source.dates->values[row];
         if (value == kNullDate) return kNoKey;
-        const size_t bucket = static_cast<size_t>(value - source.dates->tf_origin);
+        const auto bucket = static_cast<size_t>(value - source.dates->tf_origin);
         const uint32_t frequency = source.dates->tf[bucket];
         if (frequency < 2) return kNoKey;
         if (source.max_frequency != 0 && frequency > source.max_frequency) {
@@ -128,11 +129,11 @@ uint64_t BlockingPlan::ApproximatePairs(size_t source_index, bool* exact) const 
     *exact = mode_ != PairMode::kCrossDataset || source.kind == SourceKind::kAllPairs ||
              source.kind == SourceKind::kSortedNeighbourhood;
     if (*exact) return CountPairs(source_index);
-    const double all = static_cast<double>(PairsIn(rows_));
+    const auto all = static_cast<double>(PairsIn(rows_));
     if (all <= 0.0) return 0;
-    const double cross = static_cast<double>(CountAllPairs());
-    return static_cast<uint64_t>(
-        static_cast<double>(CountPooledPairs(source_index)) * cross / all + 0.5);
+    const auto cross = static_cast<double>(CountAllPairs());
+    const auto pooled = static_cast<double>(CountPooledPairs(source_index));
+    return static_cast<uint64_t>(std::llround(pooled * cross / all));
 }
 
 uint64_t BlockingPlan::CountPooledPairs(size_t source_index) const {

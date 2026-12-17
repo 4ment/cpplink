@@ -141,7 +141,7 @@ bool SpillReader::Next(uint32_t* out, size_t capacity, size_t* got, std::string*
     const size_t want = capacity / 3;
     buffer_.resize(want * kSpillBytes);
     file_.read(buffer_.data(), static_cast<std::streamsize>(buffer_.size()));
-    const size_t read = static_cast<size_t>(file_.gcount());
+    const auto read = static_cast<size_t>(file_.gcount());
     if (read % kSpillBytes != 0) {
         *error = "\"" + path_ + "\" is truncated mid-pair";
         return false;

@@ -44,6 +44,15 @@
             }
         },
         {
+            "name": "tidy",
+            "displayName": "clang-tidy on every source, warnings as errors",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CPPLINK_CLANG_TIDY": "ON"
+            }
+        },
+        {
             "name": "windows",
             "displayName": "MSVC x64, with tests",
             "inherits": "base",
@@ -57,6 +66,7 @@
         {"name": "debug", "configurePreset": "debug"},
         {"name": "asan", "configurePreset": "asan"},
         {"name": "tsan", "configurePreset": "tsan"},
+        {"name": "tidy", "configurePreset": "tidy"},
         {
             "name": "windows",
             "configurePreset": "windows",

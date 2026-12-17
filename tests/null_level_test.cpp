@@ -58,10 +58,12 @@ class NullLevelFixture : public ::testing::Test {
         auto& surname = std::get<cpplink::StringColumn>(store_->mutable_column(0));
         auto& city = std::get<cpplink::StringColumn>(store_->mutable_column(1));
         std::vector<uint32_t> names;
+        names.reserve(30);
         for (int i = 0; i < 30; ++i) {
             names.push_back(surname.dict.Intern("name" + std::to_string(i)));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(5);
         for (int i = 0; i < 5; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
@@ -136,6 +138,7 @@ class NullLevelFixture : public ::testing::Test {
                                      &report, &error))
             << error;
         std::vector<Edge> edges;
+        edges.reserve(table.Size());
         for (size_t i = 0; i < table.Size(); ++i) {
             edges.emplace_back(table.a[i], table.b[i], table.gamma[i], table.weight[i]);
         }

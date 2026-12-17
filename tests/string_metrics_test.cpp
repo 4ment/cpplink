@@ -67,7 +67,7 @@ double ReferenceJaro(const std::string& a, const std::string& b) {
         ++k;
     }
     transpositions /= 2;
-    const double matched = static_cast<double>(matches);
+    const auto matched = static_cast<double>(matches);
     return (matched / static_cast<double>(n) + matched / static_cast<double>(m) +
             (matched - static_cast<double>(transpositions)) / matched) /
            3.0;

@@ -115,7 +115,7 @@ void ForEachPairParallel(const BlockingPlan& plan, const std::vector<size_t>& se
                         tasks.size()) {
                         // Taken so the notify cannot slip between the watcher's
                         // check and its wait.
-                        std::lock_guard<std::mutex> lock(finished_mutex);
+                        std::scoped_lock lock(finished_mutex);
                         finished.notify_all();
                     }
                 }

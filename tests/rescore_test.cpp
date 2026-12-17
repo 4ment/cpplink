@@ -79,10 +79,12 @@ class RescoreFixture : public ::testing::Test {
         auto& surname = std::get<cpplink::StringColumn>(store_->mutable_column(0));
         auto& city = std::get<cpplink::StringColumn>(store_->mutable_column(1));
         std::vector<uint32_t> names;
+        names.reserve(40);
         for (int i = 0; i < 40; ++i) {
             names.push_back(surname.dict.Intern("name" + std::to_string(i)));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(4);
         for (int i = 0; i < 4; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
@@ -238,8 +240,8 @@ TEST_F(RescoreFixture, SamplingKeepsPairsBelowTheThresholdToo) {
     Predict("p", model_, 0.0, "s", 0.25, &report);
     EXPECT_GT(report.spilled, report.edges) << "the sample reaches discarded pairs";
     // Roughly a quarter of the pairs that did not become edges, plus every edge.
-    const double expected =
-        static_cast<double>(report.enumerated - report.edges) * 0.25 + report.edges;
+    const double expected = static_cast<double>(report.enumerated - report.edges) * 0.25 +
+                            static_cast<double>(report.edges);
     EXPECT_NEAR(static_cast<double>(report.spilled), expected, expected * 0.1);
 }
 

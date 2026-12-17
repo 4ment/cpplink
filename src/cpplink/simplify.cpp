@@ -11,6 +11,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -114,7 +115,7 @@ bool Implies(const LevelSpec& upper, const LevelSpec& lower) {
     }
 }
 
-std::string WhyNot(const LevelSpec& upper, const LevelSpec& lower) {
+std::string_view WhyNot(const LevelSpec& upper, const LevelSpec& lower) {
     if (upper.type == LevelType::kNull || lower.type == LevelType::kNull) {
         return "missing is not a degree of agreement";
     }
@@ -256,7 +257,7 @@ SimplifyReport BuildSimplify(const RecordStore& store, const ComparisonSet& comp
             if (level < learned.size()) weight += learned[level].Weight();
         }
         const double posterior = ProbabilityForWeight(weight);
-        const double folded = static_cast<double>(entry.count);
+        const auto folded = static_cast<double>(entry.count);
         report.expected_matches += folded * posterior;
         for (size_t c = 0; c < count; ++c) {
             const uint8_t level = comparisons.LevelOf(entry.gamma, c);
@@ -308,6 +309,7 @@ SimplifyReport BuildSimplify(const RecordStore& store, const ComparisonSet& comp
         // Agglomerative, least distinguishable pair first, so a run of three
         // levels that cannot be separated becomes one rather than two.
         std::vector<Group> groups;
+        groups.reserve(spec.levels.size());
         for (size_t l = 0; l < spec.levels.size(); ++l) {
             groups.push_back(Group{l, l, model.comparisons[c].levels[l].m,
                                    model.comparisons[c].levels[l].u, pairs[c][l]});
@@ -427,7 +429,7 @@ void PrintSimplifyReport(const SimplifyReport& report, std::ostream& out) {
     }
     out << "\n";
     out << "Matches      " << std::setw(16)
-        << WithThousands(static_cast<uint64_t>(report.expected_matches + 0.5))
+        << WithThousands(static_cast<uint64_t>(std::llround(report.expected_matches)))
         << "  expected, by the model\n";
     out << "Packed gamma " << std::setw(16) << static_cast<int>(report.width) << " bits";
     if (report.proposed_width != report.width) {
@@ -471,12 +473,14 @@ void PrintSimplifyReport(const SimplifyReport& report, std::ostream& out) {
                         << Fixed(test.gap, 2) << "  " << test.refusal << "\n";
                     continue;
                 }
+                const char* outcome = "kept";
+                if (test.merged) {
+                    outcome =
+                        test.drops_exact ? "merged, drops the exact level" : "merged";
+                }
                 out << std::setw(14) << Fixed(test.g2, 1) << std::setw(10)
                     << Probability(test.p) << std::setw(8) << Fixed(test.gap, 2) << "  "
-                    << (test.merged ? (test.drops_exact ? "merged, drops the exact level"
-                                                        : "merged")
-                                    : "kept")
-                    << "\n";
+                    << outcome << "\n";
             }
         }
         out << "\n";

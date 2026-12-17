@@ -1,0 +1,6 @@
+---
+# The root configuration, less one check: a test seeds its generator with a constant
+# on purpose, so that a failure is reproducible.
+InheritParentConfig: true
+Checks: '-bugprone-random-generator-seed'
+...

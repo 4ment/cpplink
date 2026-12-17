@@ -79,10 +79,12 @@ class EdgeTableFixture : public ::testing::Test {
         auto& surname = std::get<cpplink::StringColumn>(store_->mutable_column(0));
         auto& city = std::get<cpplink::StringColumn>(store_->mutable_column(1));
         std::vector<uint32_t> names;
+        names.reserve(40);
         for (int i = 0; i < 40; ++i) {
             names.push_back(surname.dict.Intern("name" + std::to_string(i)));
         }
         std::vector<uint32_t> cities;
+        cities.reserve(4);
         for (int i = 0; i < 4; ++i) {
             cities.push_back(city.dict.Intern("city" + std::to_string(i)));
         }
@@ -174,6 +176,7 @@ class EdgeTableFixture : public ::testing::Test {
 
     static std::vector<Edge> Rows(const cpplink::EdgeTable& table) {
         std::vector<Edge> edges;
+        edges.reserve(table.Size());
         for (uint64_t i = 0; i < table.Size(); ++i) {
             edges.push_back({table.a[i], table.b[i], table.gamma[i], table.weight[i]});
         }

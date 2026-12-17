@@ -21,7 +21,7 @@ void PrintBlockingReport(const BlockingPlan& plan, const RecordStore& store,
     // The unblocked pair count is what the mode admits, not the whole triangle: in
     // link mode the reduction is measured against the cross-product, so the number
     // blocking is compared to is the number it is actually competing with.
-    const uint64_t all_pairs = static_cast<uint64_t>(store.PairSpace(plan.mode()));
+    const auto all_pairs = static_cast<uint64_t>(store.PairSpace(plan.mode()));
     out << "Records          " << WithThousands(rows) << "\n";
     if (store.NumDatasets() > 1) {
         out << "Inputs           " << store.NumDatasets() << "  (";
@@ -79,7 +79,7 @@ void PrintBlockingReport(const BlockingPlan& plan, const RecordStore& store,
         }
         for (size_t s = 0; s < plan.Size(); ++s) {
             if (plan.at(s).kind != SourceKind::kSortedNeighbourhood) continue;
-            const double window = static_cast<double>(plan.at(s).window);
+            const auto window = static_cast<double>(plan.at(s).window);
             char buffer[160];
             std::snprintf(
                 buffer, sizeof(buffer),

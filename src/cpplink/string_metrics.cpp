@@ -53,7 +53,7 @@ double ApplyWinkler(std::string_view a, std::string_view b, double jaro,
                     double prefix_scale, double boost_threshold) {
     if (jaro < boost_threshold) return jaro;
     size_t prefix = 0;
-    const size_t limit = std::min<size_t>({a.size(), b.size(), kPrefixLimit});
+    const auto limit = std::min<size_t>({a.size(), b.size(), kPrefixLimit});
     while (prefix < limit && a[prefix] == b[prefix]) ++prefix;
     return WinklerBoost(jaro, prefix, prefix_scale);
 }
@@ -194,7 +194,7 @@ double JaroWords(std::string_view a, std::string_view b, double screen) {
     for (size_t j = 0; j < m; ++j) positions[static_cast<unsigned char>(b[j])] = 0;
     if (matches == 0) return 0.0;
 
-    const double matched = static_cast<double>(matches);
+    const auto matched = static_cast<double>(matches);
     // Transpositions only ever lower it, so the count alone caps the similarity.
     const double best =
         (matched / static_cast<double>(n) + matched / static_cast<double>(m) + 1.0) / 3.0;
@@ -327,7 +327,7 @@ double JaroScreened(std::string_view a, std::string_view b, double screen) {
     }
     transpositions /= 2;
 
-    const double matched = static_cast<double>(matches);
+    const auto matched = static_cast<double>(matches);
     return (matched / static_cast<double>(n) + matched / static_cast<double>(m) +
             (matched - static_cast<double>(transpositions)) / matched) /
            3.0;
@@ -355,7 +355,7 @@ double JaroWinklerUpperBound(uint64_t mask_a, uint32_t len_a, uint64_t mask_b,
     if (matches <= 0) return 0.0;
     // Spelled as the metric spells it, term for term, so a pair the bound reads as
     // exactly on a threshold is one the metric reads there too.
-    const double matched = static_cast<double>(matches);
+    const auto matched = static_cast<double>(matches);
     const double jaro = (matched / static_cast<double>(len_a) +
                          matched / static_cast<double>(len_b) + 1.0) /
                         3.0;
@@ -376,7 +376,7 @@ double JaroWinklerLengthBound(size_t len_a, size_t len_b) {
     // Every character of the shorter value matched, in order, under a full prefix:
     // the metric's own three terms with `matches` at the shorter length, in the
     // metric's own order, so the two round alike.
-    const double matched = static_cast<double>(shorter);
+    const auto matched = static_cast<double>(shorter);
     const double jaro = (matched / static_cast<double>(shorter) +
                          matched / static_cast<double>(longer) + 1.0) /
                         3.0;

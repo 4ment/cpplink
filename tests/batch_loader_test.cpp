@@ -168,6 +168,7 @@ TEST(BatchLoader, ReadsSlicedArraysAtTheirOffset) {
 
     // Each column sliced on its own, so every array carries its own offset.
     std::vector<std::shared_ptr<arrow::Array>> sliced;
+    sliced.reserve(whole->num_columns());
     for (int c = 0; c < whole->num_columns(); ++c) {
         sliced.push_back(whole->column(c)->Slice(1, 2));
     }
