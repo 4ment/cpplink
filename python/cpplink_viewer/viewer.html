@@ -313,8 +313,54 @@ const ONLYS = [['all', 'every cluster'], ['split', 'columns that disagree'],
 const pairKey = (a, b) => a + '\u0000' + b;
 
 const $ = s => document.querySelector(s);
-const esc = s => String(s === null || s === undefined ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const DOT = '·', DASH = '—', ARROW = '→', ELLIPSIS = '…';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// The page is built from elements, never from markup: a value the server sent
+// becomes a text node or an attribute value and is never parsed, so a record
+// holding `<script>` shows as those characters and nothing has to remember to
+// escape it. `h(tag, props, ...children)` makes an HTML element and `svg` an
+// SVG one; `props` may be left out. A function-valued prop is set as a property
+// (`onclick`), anything else as an attribute, and null, undefined or false
+// leaves it off. Children may be nodes, strings, numbers or arrays of them,
+// nested; null, undefined, false and '' are skipped. A data value that might be
+// an array is passed through String() first, or its elements would be spread.
+const isProps = p => p !== null && typeof p === 'object' && !Array.isArray(p) &&
+    !(p instanceof Node);
+
+function element(ns, tag, props, children) {
+    const node = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+    if (!isProps(props)) {
+        children.unshift(props);
+        props = {};
+    }
+    for (const [k, v] of Object.entries(props)) {
+        if (v === null || v === undefined || v === false) continue;
+        if (typeof v === 'function') node[k] = v;
+        else node.setAttribute(k, v === true ? '' : String(v));
+    }
+    append(node, children);
+    return node;
+}
+
+function append(node, children) {
+    for (const c of children) {
+        if (c === null || c === undefined || c === false || c === '') continue;
+        if (Array.isArray(c)) append(node, c);
+        else node.append(c instanceof Node ? c : String(c));
+    }
+}
+
+const h = (tag, props, ...children) => element(null, tag, props, children);
+const svg = (tag, props, ...children) => element(SVG_NS, tag, props, children);
+
+// Replaces what an element holds.
+function fill(node, ...children) {
+    node.replaceChildren();
+    append(node, children);
+}
+
+const emptyState = text => h('div', { class: 'empty-state' }, text);
 
 async function api(path, params) {
     const url = new URL(path, location.href);
@@ -335,7 +381,7 @@ async function api(path, params) {
 // What the pane says when the server could not answer, so it never sits on
 // "Loading" after a request that failed.
 function failure(e) {
-    return `<div class="empty-state">The server could not answer: ${esc(e.message || e)}</div>`;
+    return emptyState(`The server could not answer: ${e.message || e}`);
 }
 
 // Per-column distinct values and the commonest one, over whatever rows are in
@@ -424,12 +470,12 @@ function layout(n, links) {
 function network(c) {
     if (c.net !== undefined) return c.net;
     const rows = c.rows, n = rows.length;
-    let body;
+    let body = null;
     if (n < 2 || !c.edges) {
-        body = '';
+        body = null;
     } else if (n > NET_MAX) {
-        body = `<div class="note">${n.toLocaleString()} members is more than the ` +
-            `${NET_MAX} this draws; the weights are below.</div>`;
+        body = h('div', { class: 'note' }, `${n.toLocaleString()} members is more than the ` +
+            `${NET_MAX} this draws; the weights are below.`);
     } else {
         const at = new Map(rows.map((r, i) => [r.id, i]));
         const links = [];
@@ -449,45 +495,45 @@ function network(c) {
             // The visible line is a hairline at the weakest weight, which is
             // nothing to aim a mouse at, so an invisible fat one carries the
             // clicking and the thin one carries the reading.
-            const ends = `x1="${xa.toFixed(1)}" y1="${ya.toFixed(1)}" ` +
-                `x2="${xb.toFixed(1)}" y2="${yb.toFixed(1)}"`;
-            return `<g class="link" data-i="${l.i}" data-j="${l.j}">` +
-                `<title>${esc(rows[l.i].id)} &#8212; ${esc(rows[l.j].id)}: ` +
-                `${l.w.toFixed(1)} bits</title>` +
-                `<line class="hit" ${ends}/>` +
-                `<line class="wire${l.w === lo ? ' weak' : ''}" ${ends} ` +
-                `stroke-width="${width}" opacity="${dim}"/></g>`;
-        }).join('');
+            const ends = { x1: xa.toFixed(1), y1: ya.toFixed(1),
+                           x2: xb.toFixed(1), y2: yb.toFixed(1) };
+            return svg('g', { class: 'link', 'data-i': l.i, 'data-j': l.j },
+                svg('title', `${rows[l.i].id} ${DASH} ${rows[l.j].id}: ${l.w.toFixed(1)} bits`),
+                svg('line', { class: 'hit', ...ends }),
+                svg('line', { class: `wire${l.w === lo ? ' weak' : ''}`, ...ends,
+                              'stroke-width': width, opacity: dim }));
+        });
         const truthy = rows[0].t !== undefined;
         const nodes = rows.map((r, i) => {
             const [px, py] = pos[i];
             const colour = truthy ? truthColors[(r.t || 0) % truthColors.length]
                                   : 'var(--accent)';
-            const tag = n <= 14
-                ? `<text class="tag" x="${px.toFixed(1)}" y="${(py + 14).toFixed(1)}">` +
-                  `${esc(r.id.length > 16 ? r.id.slice(0, 15) + '…' : r.id)}</text>`
-                : '';
-            const num = n <= 100
-                ? `<text class="num" x="${px.toFixed(1)}" y="${(py + 1.8).toFixed(1)}">` +
-                  `${i + 1}</text>`
-                : '';
-            return `<g class="node" data-i="${i}"><circle cx="${px.toFixed(1)}" ` +
-                `cy="${py.toFixed(1)}" r="${n <= 100 ? 6 : 4}" fill="${colour}">` +
-                `<title>${i + 1}. ${esc(r.id)}</title></circle>${num}${tag}</g>`;
-        }).join('');
+            const id = String(r.id);
+            return svg('g', { class: 'node', 'data-i': i },
+                svg('circle', { cx: px.toFixed(1), cy: py.toFixed(1), r: n <= 100 ? 6 : 4,
+                                fill: colour },
+                    svg('title', `${i + 1}. ${id}`)),
+                n <= 100 && svg('text', { class: 'num', x: px.toFixed(1),
+                                          y: (py + 1.8).toFixed(1) }, i + 1),
+                n <= 14 && svg('text', { class: 'tag', x: px.toFixed(1),
+                                         y: (py + 14).toFixed(1) },
+                               id.length > 16 ? id.slice(0, 15) + ELLIPSIS : id));
+        });
         const pairs = n * (n - 1) / 2;
-        body = `<svg class="net" viewBox="0 0 ${NET_W} ${NET_H}" ` +
-            `preserveAspectRatio="xMidYMid meet">${lines}${nodes}</svg>` +
-            `<div class="note" style="margin-top:6px">` +
-            `${links.length.toLocaleString()} of ${pairs.toLocaleString()} pairs were ` +
-            `scored above the threshold; a pair with no line is in this cluster ` +
-            `through the others. Line weight is the match weight, the thinnest ` +
-            `${links.length ? `(${lo.toFixed(1)} bits) ` : ''}marked. ` +
-            `Click a line to open that pair and its waterfall.</div>`;
+        body = [
+            svg('svg', { class: 'net', viewBox: `0 0 ${NET_W} ${NET_H}`,
+                         preserveAspectRatio: 'xMidYMid meet' }, lines, nodes),
+            h('div', { class: 'note', style: 'margin-top:6px' },
+                `${links.length.toLocaleString()} of ${pairs.toLocaleString()} pairs were ` +
+                `scored above the threshold; a pair with no line is in this cluster ` +
+                `through the others. Line weight is the match weight, the thinnest ` +
+                `${links.length ? `(${lo.toFixed(1)} bits) ` : ''}marked. ` +
+                `Click a line to open that pair and its waterfall.`),
+        ];
     }
-    c.net = body
-        ? `<div class="section"><h3>Network</h3>${body}</div>`
-        : '';
+    // The node is cached and moved into each redraw of the cluster; the
+    // handlers are attached by `select`, which knows the table it lights.
+    c.net = body ? h('div', { class: 'section' }, h('h3', 'Network'), body) : null;
     return c.net;
 }
 
@@ -553,11 +599,9 @@ function searchNote(found) {
     const have = new Set(found);
     const missing = search.ids.filter(id => !have.has(id));
     const n = search.ids.length;
-    let text = `${n} id${n === 1 ? '' : 's'} &middot; ${have.size} found`;
-    if (missing.length) {
-        text += ` &middot; <span class="missing">missing: ${missing.map(esc).join(', ')}</span>`;
-    }
-    note.innerHTML = text;
+    fill(note, `${n} id${n === 1 ? '' : 's'} ${DOT} ${have.size} found`,
+         missing.length > 0 && [` ${DOT} `,
+                            h('span', { class: 'missing' }, `missing: ${missing.join(', ')}`)]);
     note.hidden = false;
 }
 
@@ -662,43 +706,38 @@ async function pairDetail(a, b) {
 }
 
 function renderList() {
-    const list = $('#list');
-    list.innerHTML = '';
-    for (const e of entries) {
-        const el = document.createElement('div');
-        el.className = 'item' + (e.id === current ? ' on' : '');
-        let pills = '';
-        if (e.entities > 1) pills += `<span class="pill bad">${e.entities} entities</span>`;
-        if (e.discord) pills += `<span class="pill">${e.discord} split</span>`;
-        else pills += `<span class="pill ok">all agree</span>`;
+    const items = entries.map(e => {
+        const pills = [
+            e.entities > 1 ? h('span', { class: 'pill bad' }, `${e.entities} entities`) : null,
+            e.discord ? h('span', { class: 'pill' }, `${e.discord} split`)
+                      : h('span', { class: 'pill ok' }, 'all agree'),
+        ];
         // The sort key's value is shown so the order can be read without
         // opening anything; size and the split count are already there, so
         // only the weakest edge needs adding.
         const key = $('#sort').value === 'weakest' && e.weakest !== null && e.weakest !== undefined
             ? `${e.weakest.toFixed(1)} bits` : '';
-        el.innerHTML = `<span class="cid">${esc(e.id)}</span>${pills}` +
-            (key ? `<span class="sz">${key}</span>` : '') +
-            `<span class="sz">${e.size.toLocaleString()}</span>`;
-        el.onclick = () => select(e.id);
-        list.appendChild(el);
-    }
+        return h('div', { class: 'item' + (e.id === current ? ' on' : ''),
+                          onclick: () => select(e.id) },
+            h('span', { class: 'cid' }, String(e.id)), pills,
+            key ? h('span', { class: 'sz' }, key) : null,
+            h('span', { class: 'sz' }, e.size.toLocaleString()));
+    });
     if (!exhausted) {
-        const more = document.createElement('div');
-        more.className = 'item more';
-        more.innerHTML = `<span class="cid">${(matched - entries.length).toLocaleString()} more</span>`;
-        more.onclick = async () => { await loadPage(false); renderList(); };
-        list.appendChild(more);
+        items.push(h('div', { class: 'item more',
+                              onclick: async () => { await loadPage(false); renderList(); } },
+            h('span', { class: 'cid' }, `${(matched - entries.length).toLocaleString()} more`)));
     }
+    fill($('#list'), items);
     const predictions = TOTALS.pairs
-        ? ` &middot; ${TOTALS.pairs.toLocaleString()} predictions` : '';
-    $('#hmeta').innerHTML =
-        `<b>${matched.toLocaleString()}</b> of <b>${TOTALS.clusters.toLocaleString()}</b> clusters` +
-        ` &middot; ${TOTALS.records.toLocaleString()} records${predictions} &middot; ${esc(SOURCE)}`;
+        ? ` ${DOT} ${TOTALS.pairs.toLocaleString()} predictions` : '';
+    fill($('#hmeta'),
+        h('b', matched.toLocaleString()), ' of ', h('b', TOTALS.clusters.toLocaleString()),
+        ` clusters ${DOT} ${TOTALS.records.toLocaleString()} records${predictions} ${DOT} ${SOURCE}`);
 }
 
 function fillSelect(el, options) {
-    el.innerHTML = options.map(([v, label]) =>
-        `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+    fill(el, options.map(([v, label]) => h('option', { value: v }, label)));
 }
 
 async function rebuild(reset) {
@@ -715,33 +754,35 @@ async function rebuild(reset) {
 // The rows of a cluster, or of a pair, as one table: a cell differing from the
 // column's commonest value is marked, and the mark is what a reader scans for.
 function recordsTable(rows, stats, opts) {
-    const truthy = rows.length && rows[0].t !== undefined;
-    const head = ['<th>id</th>'].concat(truthy ? ['<th>truth</th>'] : [])
-        .concat(COLS.map((name, i) => {
-            const s = stats[i];
-            const d = s.distinct > 1 ? ` <span class="dcount">(${s.distinct})</span>` : '';
-            return `<th>${esc(name)}${d}</th>`;
-        })).join('');
+    const truthy = rows.length > 0 && rows[0].t !== undefined;
+    const head = [
+        h('th', 'id'),
+        truthy ? h('th', 'truth') : null,
+        COLS.map((name, i) => h('th', name, stats[i].distinct > 1
+            ? [' ', h('span', { class: 'dcount' }, `(${stats[i].distinct})`)] : null)),
+    ];
     const body = rows.map((r, i) => {
         const hits = rowHits(r);
         const cells = COLS.map((_, i) => {
             const s = stats[i], v = r.v[i];
-            if (v === null || v === '') return '<td class="val miss">&mdash;</td>';
+            if (v === null || v === '') return h('td', { class: 'val miss' }, DASH);
             // Two rows have no majority, so both sides of a difference are marked.
             const odd = s.distinct > 1 && (opts && opts.both ? true : v !== s.top);
             const hit = hits.cols.has(i);
-            return `<td class="val${odd ? ' odd' : ''}${hit ? ' hit' : ''}">${esc(v)}</td>`;
-        }).join('');
+            return h('td', { class: `val${odd ? ' odd' : ''}${hit ? ' hit' : ''}` }, String(v));
+        });
         const colour = truthColors[(r.t || 0) % truthColors.length];
-        const t = truthy ? `<td><span class="truth" style="background:${colour}22;` +
-            `color:${colour}">${r.t + 1}</span></td>` : '';
+        const t = truthy
+            ? h('td', h('span', { class: 'truth', style: `background:${colour}22;color:${colour}` },
+                        r.t + 1))
+            : null;
         // The row the search matched is lit, so it is the one the eye lands on.
         const hit = hits.id || hits.cols.size > 0;
-        return `<tr data-i="${i}"${hit ? ' class="hit"' : ''}>` +
-            `<td class="id${hits.id ? ' hit' : ''}">${esc(r.id)}</td>${t}${cells}</tr>`;
-    }).join('');
-    return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead>` +
-        `<tbody>${body}</tbody></table></div>`;
+        return h('tr', { 'data-i': i, class: hit ? 'hit' : null },
+            h('td', { class: `id${hits.id ? ' hit' : ''}` }, String(r.id)), t, cells);
+    });
+    return h('div', { class: 'tablewrap' },
+        h('table', h('thead', h('tr', head)), h('tbody', body)));
 }
 
 // The address names what is open, so a cluster or a pair can be linked to:
@@ -801,7 +842,7 @@ async function select(id, opts) {
     if (id === null) {
         current = null;
         pick = null;
-        d.innerHTML = '<div class="empty-state">Nothing matches.</div>';
+        fill(d, emptyState('Nothing matches.'));
         renderList();
         remember();
         return;
@@ -811,52 +852,59 @@ async function select(id, opts) {
     if (opts.tab) tab = opts.tab;
     renderList();
     remember();
-    d.innerHTML = '<div class="empty-state">Loading&hellip;</div>';
+    fill(d, emptyState(`Loading${ELLIPSIS}`));
     let c;
     try {
         c = await detail(id);
     } catch (e) {
-        if (current === id) d.innerHTML = failure(e);
+        if (current === id) fill(d, failure(e));
         return;
     }
     if (current !== id) return;
-    if (!c) { d.innerHTML = `<div class="empty-state">No cluster ${esc(id)}.</div>`; return; }
+    if (!c) { fill(d, emptyState(`No cluster ${id}.`)); return; }
     const view = summarise(c);
     const pairs = pairsOf(c);
     const shown = visiblePairs(c);
     const rejected = pairs.filter(p => p.other !== null).length;
 
-    let sub = `${c.size.toLocaleString()} records`;
-    if (view.shown < c.size) sub += ` (showing ${view.shown})`;
-    sub += ` &middot; ${view.agreeing} of ${COLS.length} columns agree wherever they are filled in`;
-    if (view.gaps) sub += ` (${view.gaps} with gaps)`;
+    const sub = [`${c.size.toLocaleString()} records`];
+    if (view.shown < c.size) sub.push(` (showing ${view.shown})`);
+    sub.push(` ${DOT} ${view.agreeing} of ${COLS.length} columns agree wherever they are filled in`);
+    if (view.gaps) sub.push(` (${view.gaps} with gaps)`);
     if (c.weakest !== null && c.weakest !== undefined) {
-        sub += ` &middot; weakest edge ${c.weakest.toFixed(1)} bits`;
+        sub.push(` ${DOT} weakest edge ${c.weakest.toFixed(1)} bits`);
     }
     if (view.transitive > 0) {
-        sub += ` &middot; ${view.transitive.toLocaleString()} pair` +
-            `${view.transitive === 1 ? '' : 's'} only linked transitively`;
+        sub.push(` ${DOT} ${view.transitive.toLocaleString()} pair` +
+            `${view.transitive === 1 ? '' : 's'} only linked transitively`);
     }
     if (c.entities > 1) {
-        sub += ` &middot; <span style="color:var(--bad)">${c.entities} true entities merged</span>`;
+        sub.push(` ${DOT} `,
+                 h('span', { style: 'color:var(--bad)' }, `${c.entities} true entities merged`));
     }
 
     const chips = COLS.map((name, i) => {
         const s = view.stats[i];
+        const key = h('span', { class: 'k' }, name);
         if (s.distinct === 0) {
-            return `<div class="chip empty"><span class="k">${esc(name)}</span>` +
-                `<span class="v">all missing</span></div>`;
+            return h('div', { class: 'chip empty' }, key, h('span', { class: 'v' }, 'all missing'));
         }
         if (s.distinct === 1) {
-            const miss = s.missing ? ` <span class="k">(${s.missing} missing)</span>` : '';
-            return `<div class="chip agree"><span class="k">${esc(name)}</span>` +
-                `<span class="v">${esc(s.top)}</span>${miss}</div>`;
+            return h('div', { class: 'chip agree' }, key, h('span', { class: 'v' }, String(s.top)),
+                s.missing ? [' ', h('span', { class: 'k' }, `(${s.missing} missing)`)] : null);
         }
-        return `<div class="chip split"><span class="k">${esc(name)}</span>` +
-            `<span class="v">${s.distinct} values</span></div>`;
-    }).join('');
+        return h('div', { class: 'chip split' }, key,
+                 h('span', { class: 'v' }, `${s.distinct} values`));
+    });
 
-    let matrix = '';
+    // The edge between two rows of the table, for the matrix and the network.
+    const edgeOf = (i, j) => c.edges.find(([a, b]) =>
+        (a === c.rows[i].id && b === c.rows[j].id) || (a === c.rows[j].id && b === c.rows[i].id));
+    const openEdge = (i, j) => {
+        const e = edgeOf(i, j);
+        if (e) openPair(e[0], e[1]);
+    };
+    let matrix = null;
     if (c.edges && c.rows.length <= 40) {
         const at = new Map(c.rows.map((r, i) => [r.id, i]));
         const w = new Map();
@@ -868,50 +916,48 @@ async function select(id, opts) {
             lo = Math.min(lo, x);
         }
         const cells = i => c.rows.map((_, j) => {
-            if (i === j) return '<td class="none">&middot;</td>';
-            const x = w.get(Math.min(i, j) + ':' + Math.max(i, j));
-            if (x === undefined) return '<td class="none">&mdash;</td>';
-            return `<td class="pair${x === lo ? ' weak' : ''}" data-i="${Math.min(i, j)}" ` +
-                `data-j="${Math.max(i, j)}" title="open this pair">${x.toFixed(1)}</td>`;
-        }).join('');
-        matrix = `
-      <div class="section">
-        <h3>Prediction weights, in bits &mdash; a dash is a pair the run never scored above the threshold; click one to see its waterfall</h3>
-        <div class="tablewrap"><table class="matrix">
-          <tr><th></th>${c.rows.map((_, j) => `<th>${j + 1}</th>`).join('')}</tr>
-          ${c.rows.map((r, i) => `<tr><th class="rowhead">${i + 1}. ${esc(r.id)}</th>${cells(i)}</tr>`).join('')}
-        </table></div>
-      </div>`;
+            if (i === j) return h('td', { class: 'none' }, DOT);
+            const lower = Math.min(i, j), upper = Math.max(i, j);
+            const x = w.get(lower + ':' + upper);
+            if (x === undefined) return h('td', { class: 'none' }, DASH);
+            return h('td', { class: `pair${x === lo ? ' weak' : ''}`, 'data-i': lower,
+                             'data-j': upper, title: 'open this pair',
+                             onclick: () => openEdge(lower, upper) },
+                     x.toFixed(1));
+        });
+        matrix = h('div', { class: 'section' },
+            h('h3', `Prediction weights, in bits ${DASH} a dash is a pair the run never scored ` +
+                    'above the threshold; click one to see its waterfall'),
+            h('div', { class: 'tablewrap' }, h('table', { class: 'matrix' }, h('tbody',
+                h('tr', h('th'), c.rows.map((_, j) => h('th', j + 1))),
+                c.rows.map((r, i) => h('tr', h('th', { class: 'rowhead' }, `${i + 1}. ${r.id}`),
+                                       cells(i)))))));
     }
 
     const count = pairs.length
-        ? `<span class="count${rejected && showRej ? ' warn' : ''}">${shown.length.toLocaleString()}` +
-          `${rejected ? ` &middot; ${rejected} rejected${showRej ? '' : ' hidden'}` : ''}</span>`
-        : '';
-    d.innerHTML = `
-    <h2>${esc(c.id)}</h2>
-    <div class="sub">${sub}</div>
-    <div class="tabs">
-      <button data-tab="cluster">Cluster</button>
-      <button data-tab="pairs" title="every prediction touching this cluster">Pairs${count}</button>
-    </div>
-    <div class="panel" data-panel="cluster">
-      <div class="section"><h3>What they have in common</h3><div class="chips">${chips}</div></div>
-      <div class="section"><h3>Records</h3>${recordsTable(c.rows, view.stats)}</div>
-      ${showNet ? network(c) : ''}
-      ${matrix}
-    </div>
-    <div class="panel" data-panel="pairs">
-      <div id="pairtable"></div>
-      <div id="pairbox"></div>
-    </div>`;
-    for (const b of d.querySelectorAll('.tabs button')) b.onclick = () => showTab(b.dataset.tab);
+        ? h('span', { class: `count${rejected && showRej ? ' warn' : ''}` },
+            shown.length.toLocaleString(),
+            rejected ? ` ${DOT} ${rejected} rejected${showRej ? '' : ' hidden'}` : null)
+        : null;
+    fill(d,
+        h('h2', String(c.id)),
+        h('div', { class: 'sub' }, sub),
+        h('div', { class: 'tabs' },
+            h('button', { 'data-tab': 'cluster', onclick: () => showTab('cluster') }, 'Cluster'),
+            h('button', { 'data-tab': 'pairs', title: 'every prediction touching this cluster',
+                          onclick: () => showTab('pairs') }, 'Pairs', count)),
+        h('div', { class: 'panel', 'data-panel': 'cluster' },
+            h('div', { class: 'section' }, h('h3', 'What they have in common'),
+              h('div', { class: 'chips' }, chips)),
+            h('div', { class: 'section' }, h('h3', 'Records'), recordsTable(c.rows, view.stats)),
+            showNet ? network(c) : null,
+            matrix),
+        h('div', { class: 'panel', 'data-panel': 'pairs' },
+            h('div', { id: 'pairtable' }), h('div', { id: 'pairbox' })));
     // A node is a record and a line is a pair of them, so hovering either lights
     // the rows it names; a line is also clickable, and that one opens the pair.
     const table = d.querySelector('[data-panel="cluster"] tbody');
     const lit = (rows, on) => rows.forEach(r => r.classList.toggle('lit', on));
-    const edgeOf = (i, j) => c.edges.find(([a, b]) =>
-        (a === c.rows[i].id && b === c.rows[j].id) || (a === c.rows[j].id && b === c.rows[i].id));
     for (const node of d.querySelectorAll('.net g.node')) {
         const row = table.children[+node.dataset.i];
         node.onmouseenter = () => lit([row], true);
@@ -922,16 +968,7 @@ async function select(id, opts) {
         const ends = [table.children[+link.dataset.i], table.children[+link.dataset.j]];
         link.onmouseenter = () => lit(ends, true);
         link.onmouseleave = () => lit(ends, false);
-        link.onclick = () => {
-            const e = edgeOf(+link.dataset.i, +link.dataset.j);
-            if (e) openPair(e[0], e[1]);
-        };
-    }
-    for (const cell of d.querySelectorAll('.matrix td.pair')) {
-        cell.onclick = () => {
-            const e = edgeOf(+cell.dataset.i, +cell.dataset.j);
-            if (e) openPair(e[0], e[1]);
-        };
+        link.onclick = () => openEdge(+link.dataset.i, +link.dataset.j);
     }
     renderPairTable(c);
     showTab(tab);
@@ -989,44 +1026,62 @@ function renderPairTable(c) {
     const pairs = sortedPairs(c);
     if (!pairs.length) {
         const hidden = pairsOf(c).length;
-        box.innerHTML = `<div class="note">${!TOTALS.pairs
-            ? 'Run the viewer with <code>--predictions</code> to list the pairs the run scored.'
+        fill(box, h('div', { class: 'note' }, !TOTALS.pairs
+            ? ['Run the viewer with ', h('code', '--predictions'),
+               ' to list the pairs the run scored.']
             : hidden
-                ? `Every prediction touching this cluster is one clustering rejected; ` +
-                  `tick <b>rejected</b> to list ${hidden === 1 ? 'it' : `the ${hidden}`}.`
-                : 'No prediction touches the members shown.'}</div>`;
+                ? ['Every prediction touching this cluster is one clustering rejected; tick ',
+                   h('b', 'rejected'), ` to list ${hidden === 1 ? 'it' : `the ${hidden}`}.`]
+                : 'No prediction touches the members shown.'));
         return;
     }
     const heads = [['', '', false], ['a', 'id a', true], ['b', 'id b', true],
                    ['w', 'bits', true], ['other', 'clustering', true]]
         .concat(HAS_TRUTH ? [['same', 'truth', true]] : []);
-    const head = heads.map(([key, label, sortable]) => sortable
-        ? `<th class="sortable${pairSort.key === key ? ' on' : ''}` +
-          `${pairSort.key === key && pairSort.desc ? ' desc' : ''}" data-key="${key}">${label}</th>`
-        : `<th>${label}</th>`).join('');
+    const head = heads.map(([key, label, sortable]) => {
+        if (!sortable) return h('th', label);
+        const on = pairSort.key === key;
+        return h('th', { class: `sortable${on ? ' on' : ''}${on && pairSort.desc ? ' desc' : ''}`,
+                         'data-key': key,
+                         onclick: () => {
+                             pairSort = { key, desc: on ? !pairSort.desc : false };
+                             renderPairTable(c);
+                         } },
+                 label);
+    });
     const body = pairs.map((p, i) => {
         const on = pick && pick.a === p.a && pick.b === p.b;
+        // The other cluster opens on its pairs tab with this same pair picked.
         const where = p.other === null
-            ? '<td class="note">inside</td>'
-            : `<td class="rej">rejected &rarr; <button class="ghost" data-cluster="${esc(p.other)}"` +
-              ` title="open that cluster's pairs">${esc(p.other)}</button></td>`;
-        const truth = !HAS_TRUTH ? ''
-            : p.same === null ? '<td></td>'
-            : p.same ? '<td class="same">same entity</td>'
-            : '<td class="differ">different</td>';
-        return `<tr class="row${on ? ' pin' : ''}" data-a="${esc(p.a)}" data-b="${esc(p.b)}">` +
-            `<td class="n">${i + 1}</td><td class="id">${esc(p.a)}</td><td class="id">${esc(p.b)}</td>` +
-            `<td class="num">${p.w.toFixed(2)}</td>${where}${truth}</tr>`;
-    }).join('');
+            ? h('td', { class: 'note' }, 'inside')
+            : h('td', { class: 'rej' }, `rejected ${ARROW} `,
+                h('button', { class: 'ghost', 'data-cluster': p.other,
+                              title: "open that cluster's pairs",
+                              onclick: () => select(p.other,
+                                                    { tab: 'pairs', pair: { a: p.a, b: p.b } }) },
+                  String(p.other)));
+        const truth = !HAS_TRUTH ? null
+            : p.same === null ? h('td')
+            : p.same ? h('td', { class: 'same' }, 'same entity')
+            : h('td', { class: 'differ' }, 'different');
+        return h('tr', { class: `row${on ? ' pin' : ''}`, 'data-a': p.a, 'data-b': p.b,
+                         onclick: e => {
+                             if (e.target.tagName === 'BUTTON') return;
+                             pickPair(p.a, p.b);
+                         } },
+            h('td', { class: 'n' }, i + 1), h('td', { class: 'id' }, String(p.a)),
+            h('td', { class: 'id' }, String(p.b)), h('td', { class: 'num' }, p.w.toFixed(2)),
+            where, truth);
+    });
     const notes = [];
     const rejected = pairsOf(c).filter(p => p.other !== null).length;
     if (rejected && showRej) {
         notes.push(`${rejected} prediction${rejected === 1 ? '' : 's'} clustering rejected: scored ` +
             `above the write threshold, below the clustering one, so the two records sit in different clusters.`);
     } else if (rejected) {
-        notes.push(`${rejected} prediction${rejected === 1 ? '' : 's'} clustering rejected ` +
-            `${rejected === 1 ? 'is' : 'are'} not listed; tick <b>rejected</b> to see ` +
-            `${rejected === 1 ? 'it' : 'them'}.`);
+        notes.push([`${rejected} prediction${rejected === 1 ? '' : 's'} clustering rejected ` +
+            `${rejected === 1 ? 'is' : 'are'} not listed; tick `, h('b', 'rejected'),
+            ` to see ${rejected === 1 ? 'it' : 'them'}.`]);
     }
     if ((c.edge_count || 0) > (c.edges || []).length) {
         notes.push(`${(c.edges || []).length.toLocaleString()} of the cluster's ` +
@@ -1035,31 +1090,11 @@ function renderPairTable(c) {
     if (c.rejected_more && showRej) {
         notes.push(`${c.rejected_more.toLocaleString()} more rejected predictions are not listed.`);
     }
-    box.innerHTML = `<div class="section"><h3>Predictions</h3>` +
-        `<div class="tablewrap pairlist"><table class="pairs"><thead><tr>${head}</tr></thead>` +
-        `<tbody>${body}</tbody></table></div>` +
-        (notes.length ? `<div class="note" style="margin-top:6px">${notes.join(' ')}</div>` : '') +
-        `</div>`;
-    for (const th of box.querySelectorAll('th.sortable')) {
-        th.onclick = () => {
-            pairSort = pairSort.key === th.dataset.key
-                ? { key: th.dataset.key, desc: !pairSort.desc }
-                : { key: th.dataset.key, desc: false };
-            renderPairTable(c);
-        };
-    }
-    for (const row of box.querySelectorAll('tr.row')) {
-        row.onclick = e => {
-            if (e.target.tagName === 'BUTTON') return;
-            pickPair(row.dataset.a, row.dataset.b);
-        };
-    }
-    // The other cluster opens on its pairs tab with this same pair picked.
-    for (const btn of box.querySelectorAll('button[data-cluster]')) {
-        const row = btn.closest('tr');
-        btn.onclick = () => select(btn.dataset.cluster,
-                                   { tab: 'pairs', pair: { a: row.dataset.a, b: row.dataset.b } });
-    }
+    fill(box, h('div', { class: 'section' }, h('h3', 'Predictions'),
+        h('div', { class: 'tablewrap pairlist' },
+            h('table', { class: 'pairs' }, h('thead', h('tr', head)), h('tbody', body))),
+        notes.length > 0 && h('div', { class: 'note', style: 'margin-top:6px' },
+                              notes.map((n, i) => i ? [' ', n] : n))));
 }
 
 async function pickPair(a, b) {
@@ -1069,53 +1104,55 @@ async function pickPair(a, b) {
     }
     remember();
     const box = $('#pairbox');
-    box.innerHTML = '<div class="empty-state">Loading&hellip;</div>';
+    fill(box, emptyState(`Loading${ELLIPSIS}`));
     const cluster = current;
     let p;
     try {
         p = await pairDetail(a, b);
     } catch (e) {
-        if (current === cluster && pick && pick.a === a && pick.b === b) box.innerHTML = failure(e);
+        if (current === cluster && pick && pick.a === a && pick.b === b) fill(box, failure(e));
         return;
     }
     if (current !== cluster || !pick || pick.a !== a || pick.b !== b) return;
     if (!p || !p.rows[0] || !p.rows[1]) {
-        box.innerHTML = `<div class="empty-state">No prediction ${esc(a)} &middot; ${esc(b)}.</div>`;
+        fill(box, emptyState(`No prediction ${a} ${DOT} ${b}.`));
         return;
     }
     const rejected = p.ca !== p.cb;
-    let sub = `<b>${p.w.toFixed(2)} bits</b>`;
-    if (p.waterfall) sub += ` &middot; posterior ${probability(p.waterfall.probability)}`;
-    sub += rejected
-        ? ` &middot; <span style="color:var(--warn)">rejected by clustering</span>: the two records sit in different clusters`
-        : ` &middot; inside this cluster`;
+    const coloured = (colour, text) => h('span', { style: `color:var(--${colour})` }, text);
+    const sub = [h('b', `${p.w.toFixed(2)} bits`)];
+    if (p.waterfall) sub.push(` ${DOT} posterior ${probability(p.waterfall.probability)}`);
+    sub.push(rejected
+        ? [` ${DOT} `, coloured('warn', 'rejected by clustering'),
+           ': the two records sit in different clusters']
+        : ` ${DOT} inside this cluster`);
     if (p.rows[0].t !== undefined) {
-        sub += p.rows[0].t === p.rows[1].t
-            ? ' &middot; <span style="color:var(--accent)">same entity in the truth</span>'
-            : ' &middot; <span style="color:var(--bad)">different entities in the truth</span>';
+        sub.push(` ${DOT} `, p.rows[0].t === p.rows[1].t
+            ? coloured('accent', 'same entity in the truth')
+            : coloured('bad', 'different entities in the truth'));
     }
     const links = [];
     for (const cid of new Set([p.ca, p.cb])) {
-        if (cid !== cluster) links.push(`<button class="ghost" data-cluster="${esc(cid)}">cluster ${esc(cid)} &rarr;</button>`);
+        if (cid !== cluster) {
+            links.push(h('button', { class: 'ghost', 'data-cluster': cid,
+                                     onclick: () => select(cid, { tab: 'pairs', pair: { a, b } }) },
+                         `cluster ${cid} ${ARROW}`));
+        }
     }
     const stats = statsOf(p.rows, null);
-    let ledger;
-    if (p.waterfall) {
-        ledger = waterfall(p.waterfall);
-    } else {
-        ledger = `<div class="note">${HAS_MODEL
-            ? 'No waterfall for this pair.'
-            : 'Write the waterfalls with <code>cpplink explain --predictions</code> and run the viewer with <code>--waterfalls</code> and <code>--model</code> to see how this weight was reached.'}</div>`;
-    }
-    box.innerHTML = `
-    <div class="pairhead"><h3>${esc(a)} <span style="color:var(--muted)">&middot;</span> ${esc(b)}</h3></div>
-    <div class="sub">${sub}</div>
-    ${links.length ? `<div class="links">${links.join('')}</div>` : ''}
-    <div class="section"><h3>Records</h3>${recordsTable(p.rows, stats, { both: true })}</div>
-    <div class="section"><h3>Match weight, as a ledger</h3>${ledger}</div>`;
-    for (const btn of box.querySelectorAll('.links button')) {
-        btn.onclick = () => select(btn.dataset.cluster, { tab: 'pairs', pair: { a, b } });
-    }
+    const ledger = p.waterfall ? waterfall(p.waterfall) : h('div', { class: 'note' }, HAS_MODEL
+        ? 'No waterfall for this pair.'
+        : ['Write the waterfalls with ', h('code', 'cpplink explain --predictions'),
+           ' and run the viewer with ', h('code', '--waterfalls'), ' and ', h('code', '--model'),
+           ' to see how this weight was reached.']);
+    fill(box,
+        h('div', { class: 'pairhead' },
+            h('h3', String(a), ' ', h('span', { style: 'color:var(--muted)' }, DOT), ' ', String(b))),
+        h('div', { class: 'sub' }, sub),
+        links.length > 0 && h('div', { class: 'links' }, links),
+        h('div', { class: 'section' }, h('h3', 'Records'),
+          recordsTable(p.rows, stats, { both: true })),
+        h('div', { class: 'section' }, h('h3', 'Match weight, as a ledger'), ledger));
 }
 
 function probability(p) {
@@ -1171,37 +1208,40 @@ function waterfall(w) {
     const x = v => L + (v - lo) / (hi - lo) * (W - L - R);
     const span = hi - lo;
     const step = [1, 2, 5, 10, 20, 25, 50, 100, 200].find(s => span / s <= 9) || 500;
-    const clip = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
-    let axis = '';
+    const clip = (t, n) => t.length > n ? t.slice(0, n - 1) + ELLIPSIS : t;
+    // A vertical line across the chart at the weight `v`.
+    const rule = (cls, v, ...children) => svg('line', {
+        class: cls, x1: x(v).toFixed(1), y1: TOP - 4, x2: x(v).toFixed(1), y2: H - 6,
+    }, ...children);
+    const axis = [];
     for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-        axis += `<line class="grid" x1="${x(v).toFixed(1)}" y1="${TOP - 4}" x2="${x(v).toFixed(1)}" y2="${H - 6}"/>` +
-            `<text class="tick" x="${x(v).toFixed(1)}" y="${TOP - 9}">${v}</text>`;
+        axis.push(rule('grid', v),
+                  svg('text', { class: 'tick', x: x(v).toFixed(1), y: TOP - 9 }, v));
     }
-    axis += `<line class="zero" x1="${x(0).toFixed(1)}" y1="${TOP - 4}" x2="${x(0).toFixed(1)}" y2="${H - 6}"/>`;
-    axis += `<line class="thr" x1="${x(w.threshold).toFixed(1)}" y1="${TOP - 4}" x2="${x(w.threshold).toFixed(1)}" y2="${H - 6}">` +
-        `<title>threshold ${w.threshold} bits</title></line>`;
-    let body = '';
-    rows.forEach((r, i) => {
+    axis.push(rule('zero', 0),
+              rule('thr', w.threshold, svg('title', `threshold ${w.threshold} bits`)));
+    const body = rows.map((r, i) => {
         const y = TOP + i * RH, mid = y + RH / 2;
         const a = x(Math.min(r.from, r.to)), b = x(Math.max(r.from, r.to));
-        const h = r.kind === 'tf' ? BH - 5 : BH;
-        const yy = mid - h / 2;
-        body += `<text class="name" x="${N}" y="${mid + 4}">${esc(clip(r.name, 17))}</text>`;
-        body += `<text class="lvl" x="${L - 10}" y="${mid + 4}">${esc(clip(r.label, 24))}</text>`;
-        // The running total is continuous, so a hairline joins where one row
-        // ends to where the next begins.
-        if (i > 0 && i < rows.length - 1) {
-            body += `<line class="step" x1="${x(r.from).toFixed(1)}" y1="${(mid - RH).toFixed(1)}" ` +
-                `x2="${x(r.from).toFixed(1)}" y2="${mid.toFixed(1)}"/>`;
-        }
-        body += `<g class="bar"><title>${esc(r.tip)}</title>` +
-            `<rect class="${r.kind}" x="${a.toFixed(1)}" y="${yy.toFixed(1)}" ` +
-            `width="${Math.max(1, b - a).toFixed(1)}" height="${h}" rx="2"/></g>`;
+        const bh = r.kind === 'tf' ? BH - 5 : BH;
         // The value sits to the right of the bar whichever way it points, so
         // it never lands on the label column or on the bar itself.
         const value = r.kind === 'total' ? `= ${r.to.toFixed(2)}` : fmt(r.to - r.from);
-        body += `<text class="val${r.kind === 'tf' ? ' dim' : ''}" x="${(b + 5).toFixed(1)}" ` +
-            `y="${mid + 4}">${value}</text>`;
+        return [
+            svg('text', { class: 'name', x: N, y: mid + 4 }, clip(r.name, 17)),
+            svg('text', { class: 'lvl', x: L - 10, y: mid + 4 }, clip(r.label, 24)),
+            // The running total is continuous, so a hairline joins where one
+            // row ends to where the next begins.
+            i > 0 && i < rows.length - 1 && svg('line', {
+                class: 'step', x1: x(r.from).toFixed(1), y1: (mid - RH).toFixed(1),
+                x2: x(r.from).toFixed(1), y2: mid.toFixed(1),
+            }),
+            svg('g', { class: 'bar' }, svg('title', r.tip),
+                svg('rect', { class: r.kind, x: a.toFixed(1), y: (mid - bh / 2).toFixed(1),
+                              width: Math.max(1, b - a).toFixed(1), height: bh, rx: 2 })),
+            svg('text', { class: `val${r.kind === 'tf' ? ' dim' : ''}`, x: (b + 5).toFixed(1),
+                          y: mid + 4 }, value),
+        ];
     });
     const zone = {
         emit: 'every pair with this pattern clears the threshold, so no term-frequency table was consulted',
@@ -1209,11 +1249,15 @@ function waterfall(w) {
         check: 'the bracket straddles the threshold, so this pattern was scored exactly',
         unreachable: 'no evaluation can produce this pattern',
     }[w.zone] || w.zone;
-    return `<svg class="wf" viewBox="0 0 ${W} ${H}">${axis}${body}</svg>` +
-        `<div class="note" style="margin-top:6px">Bits of match weight, left to right; the dashed ` +
-        `<span style="color:var(--accent)">green</span> line is the threshold (${w.threshold} bits) and ` +
-        `the grey one is even odds. Hover a bar for m, u and the values. Pattern bracket ` +
-        `${w.bracket[0].toFixed(1)} to ${w.bracket[1].toFixed(1)} bits: ${zone}.</div>`;
+    return [
+        svg('svg', { class: 'wf', viewBox: `0 0 ${W} ${H}` }, axis, body),
+        h('div', { class: 'note', style: 'margin-top:6px' },
+            'Bits of match weight, left to right; the dashed ',
+            h('span', { style: 'color:var(--accent)' }, 'green'),
+            ` line is the threshold (${w.threshold} bits) and the grey one is even odds. ` +
+            'Hover a bar for m, u and the values. Pattern bracket ' +
+            `${w.bracket[0].toFixed(1)} to ${w.bracket[1].toFixed(1)} bits: ${zone}.`),
+    ];
 }
 
 function move(step) {
