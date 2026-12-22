@@ -255,7 +255,7 @@ struct ComparisonSpec {
 // The data description: what the columns are and how they are stored. How to
 // compare them is a separate concern and is not read here.
 struct Schema {
-    std::string unique_id;  // optional; empty means the row index is the id
+    std::string unique_id;  // required by every load; empty only in-memory
     std::vector<ColumnSpec> columns;
     std::vector<ComparisonSpec> comparisons;  // optional until phase 1 is used
     std::vector<BlockingSpec> blocking;       // optional until phase 2 is used
