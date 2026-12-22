@@ -547,10 +547,14 @@ bool CheckComparisonTypes(const Schema& schema, const ComparisonSpec& comparison
             *error += "\" to a " + types + " column, which it cannot read";
             return false;
         }
-        if (level.type == LevelType::kPartialDate && comparison.columns.size() != 1) {
+        // One column of dates, or a date beside the list of its aliases, which
+        // the level reads together as the row's dates.
+        if (level.type == LevelType::kPartialDate && comparison.columns.size() != 1 &&
+            !IsScalarAndList(column_types)) {
             *error = "comparison \"" + comparison.name +
-                     "\" level \"partial_date\" reads one column of dates, and the "
-                     "comparison names " +
+                     "\" level \"partial_date\" reads one column of dates, or a "
+                     "string and a string_list of its aliases, and the comparison "
+                     "names " +
                      std::to_string(comparison.columns.size());
             return false;
         }

@@ -48,13 +48,16 @@ struct BoundComparison {
     // aligning them once at bind time is what keeps the pair path integer-only.
     const uint32_t* alias_ids = nullptr;
     uint32_t alias_size = 0;
-    // Present only when this comparison has a partial_date level. Indexed by a
-    // value id of the dates' column -- the string column, or the list column's
-    // own dictionary -- holding the date parsed once per distinct value: year,
-    // month and day packed as `year << 9 | month << 5 | day`, with 0 for a part
-    // that is unknown. A year is never unknown, so a packed date is never 0, and
-    // 0 marks a value adopted after the bind that is not a date at all.
+    // Present only when this comparison has a partial_date level. Each holds the
+    // date parsed once per distinct value of one dictionary: year, month and day
+    // packed as `year << 9 | month << 5 | day`, with 0 for a part that is
+    // unknown. A year is never unknown, so a packed date is never 0, and 0 marks
+    // a value adopted after the bind that is not a date at all. `partial_dates`
+    // is indexed by a value id of `strings`, `list_partial_dates` by one of
+    // `lists`; a date beside its aliases has both, and a row's dates are then
+    // its scalar and its cell together.
     const uint32_t* partial_dates = nullptr;
+    const uint32_t* list_partial_dates = nullptr;
     // Every string column the comparison names, in the schema's order, each with
     // its signature table where a fuzzy level reads it. A string level reads the
     // slot its `LevelSpec::column` indexes, so a comparison over an address and
@@ -197,8 +200,9 @@ class ComparisonSet {
     // by pointer for the same reason the signature tables are: the vector may
     // grow, and a BoundComparison holds the data() of one of these.
     std::vector<std::unique_ptr<std::vector<uint32_t>>> alias_maps_;
-    // One per partial_date comparison, held by pointer for the same reason, with
-    // the dictionary each was parsed from so ResizeTables can extend it.
+    // One per column of dates a partial_date comparison reads, held by pointer
+    // for the same reason, with the dictionary each was parsed from so
+    // ResizeTables can extend it.
     std::vector<std::unique_ptr<std::vector<uint32_t>>> date_tables_;
     std::vector<const Dictionary*> date_dicts_;
     // The store's input boundaries, for the one level that reads which side of a

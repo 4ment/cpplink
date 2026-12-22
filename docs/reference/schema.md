@@ -212,7 +212,7 @@ the strongest evidence first.
 | `contains_jaro_winkler` | required | 1 string + 1 string_list | either row's value is that similar to an element of the other's list |
 | `list_levenshtein` | required | 1 string_list | some element pair is within threshold edits |
 | `list_jaro_winkler` | required | 1 string_list | some element pair is at least this similar |
-| `partial_date` | none; takes `match` | 1 string or 1 string_list | some date of one row and some date of the other answer the `match` question, each read whole |
+| `partial_date` | none; takes `match` | 1 string, 1 string_list, or a string then a string_list of its aliases | some date of one row and some date of the other answer the `match` question, each read whole |
 | `else` | — | any | always; **must be last** |
 
 An optional `"label"` overrides the generated description in reports:
@@ -480,6 +480,23 @@ The same year with a known part that contradicts, such as `25111978` against `03
 With a list column, each level fires when **some single pair** of dates, one from each record, answers its question, so the ladder lands on the best pair.
 The parts of one date are never read against the parts of another: a record holding `25021965` and `01111978` does not match `25111978`, although it holds each of its parts.
 
+A main date and a list of its aliases can be compared together, in the order the membership levels read them, the string first:
+
+```json
+{"name": "birth_date", "columns": ["birth_date", "birth_date_aliases"], "levels": [
+  {"type": "null"},
+  {"type": "partial_date", "match": "full"},
+  {"type": "partial_date", "match": "typo"},
+  {"type": "partial_date", "match": "compatible_month"},
+  {"type": "partial_date", "match": "compatible_year"},
+  {"type": "else"}
+]}
+```
+
+A record's dates are then its main date and its aliases together, and the same rule holds over them: a level fires when some date of one record and some date of the other answer its question.
+So a main date matches the other record's main date or any of its aliases, and an alias matches either too.
+As with `list_contains`, `null` fires only on a record that holds neither a main date nor an alias, since a record with aliases alone can still match.
+
 Every distinct value is parsed once when the comparison is bound, and a value that is not a date fails the run before any pair is compared, naming the value and the reason.
 A date must be exactly eight digits, its year may not be `0000`, its month may not exceed 12 and its day may not exceed 31.
 The pair path then reads two packed integers per date pair, so the level is exact and cheap and is its own bound under the [ceiling](../comparisons.md#the-admissibility-contract).
@@ -503,7 +520,7 @@ Before a data file is opened, cpplink rejects a schema that:
 - applies a level to a column type it cannot read (`"comparison "x" applies level "geo_within"
   to a string column, which it cannot read"`);
 - gives a level the wrong number of columns (`geo_within` reads exactly two, the membership
-  levels a scalar column then a list one);
+  levels a scalar column then a list one, `partial_date` one column or that same pair);
 - names columns of different types, unless they are the string-then-string_list pair the
   membership levels read;
 - omits a required `threshold`, or gives `partial_date` no `match` (or gives any other level one);

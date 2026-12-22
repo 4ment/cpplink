@@ -275,35 +275,40 @@ bool ComparisonSet::Bind(const Schema& schema, const RecordStore& store,
             }
         }
         if (partial_date) {
-            // Parsed once per distinct value, so the pair path reads two packed
+            // Parsed once per distinct value, so the pair path reads packed
             // integers. A value that is not a date fails the run here, before a
-            // pair is compared, and names the value and the reason.
-            const Dictionary* dict = nullptr;
-            if (bound.lists != nullptr) {
-                dict = &bound.lists->dict;
-            } else if (bound.strings != nullptr) {
-                dict = &bound.strings->dict;
-            }
-            if (dict == nullptr) {
+            // pair is compared, and names the value and the reason. A date beside
+            // its aliases gets a table per dictionary, since ids are per column.
+            if (bound.strings == nullptr && bound.lists == nullptr) {
                 *error = "comparison \"" + spec.name +
                          "\" has a partial_date level but no string column of dates";
                 return false;
             }
-            auto table = std::make_unique<std::vector<uint32_t>>(dict->Size(), 0);
-            std::string why;
-            for (uint32_t id = 0; id < dict->Size(); ++id) {
-                uint32_t packed = 0;
-                if (!ParsePartialDate(dict->Value(id), &packed, &why)) {
-                    *error = "column \"" + spec.columns.front() + "\" holds \"" +
-                             std::string(dict->Value(id)) + "\", which comparison \"" +
-                             spec.name + "\" cannot read as a DDMMYYYY date: " + why;
-                    return false;
+            auto parse = [&](const Dictionary& dict, const std::string& column) {
+                auto table = std::make_unique<std::vector<uint32_t>>(dict.Size(), 0);
+                std::string why;
+                for (uint32_t id = 0; id < dict.Size(); ++id) {
+                    uint32_t packed = 0;
+                    if (!ParsePartialDate(dict.Value(id), &packed, &why)) {
+                        *error = "column \"" + column + "\" holds \"" +
+                                 std::string(dict.Value(id)) + "\", which comparison \"" +
+                                 spec.name + "\" cannot read as a DDMMYYYY date: " + why;
+                        return static_cast<const uint32_t*>(nullptr);
+                    }
+                    (*table)[id] = packed;
                 }
-                (*table)[id] = packed;
+                date_tables_.push_back(std::move(table));
+                date_dicts_.push_back(&dict);
+                return static_cast<const uint32_t*>(date_tables_.back()->data());
+            };
+            if (bound.strings != nullptr) {
+                bound.partial_dates = parse(bound.strings->dict, spec.columns.front());
+                if (bound.partial_dates == nullptr) return false;
             }
-            date_tables_.push_back(std::move(table));
-            date_dicts_.push_back(dict);
-            bound.partial_dates = date_tables_.back()->data();
+            if (bound.lists != nullptr) {
+                bound.list_partial_dates = parse(bound.lists->dict, spec.columns.back());
+                if (bound.list_partial_dates == nullptr) return false;
+            }
         }
         // Signatures belong to a dictionary rather than to a comparison, so the
         // same table serves every comparison reading that column -- and a list
@@ -405,39 +410,35 @@ void ComparisonSet::ResizeTables() {
         for (BoundComparison& bound : bound_) {
             if (bound.partial_dates == before)
                 bound.partial_dates = date_tables_[i]->data();
+            if (bound.list_partial_dates == before)
+                bound.list_partial_dates = date_tables_[i]->data();
         }
     }
 }
 
 bool ComparisonSet::PartialDateFires(const BoundComparison& comparison,
                                      const LevelSpec& level, uint64_t a, uint64_t b) {
-    // A row's dates as a run of value ids: a cell of the list column, or the one
-    // id of a string column.
-    const uint32_t* left = nullptr;
-    const uint32_t* right = nullptr;
-    size_t left_size = 0;
-    size_t right_size = 0;
-    if (comparison.lists != nullptr) {
-        const StringListColumn& lists = *comparison.lists;
-        left = lists.ids.data() + lists.offsets[a];
-        left_size = lists.offsets[a + 1] - lists.offsets[a];
-        right = lists.ids.data() + lists.offsets[b];
-        right_size = lists.offsets[b + 1] - lists.offsets[b];
-    } else {
-        const StringColumn& strings = *comparison.strings;
-        left = &strings.ids[a];
-        right = &strings.ids[b];
-        left_size = *left == kNullId ? 0 : 1;
-        right_size = *right == kNullId ? 0 : 1;
-    }
-    const uint32_t* dates = comparison.partial_dates;
-    for (size_t i = 0; i < left_size; ++i) {
-        const uint32_t x = dates[left[i]];
-        for (size_t j = 0; j < right_size; ++j) {
-            if (PartialDatesMatch(level.date_match, x, dates[right[j]])) return true;
+    // A row's dates are its scalar, where the comparison reads one, and its cell
+    // of the list column, where it reads one: a date beside its aliases holds
+    // both. Each side is a run of packed dates of at most one scalar and a cell,
+    // walked without gathering them anywhere.
+    auto for_each_date = [&comparison](uint64_t row, auto&& visit) {
+        if (comparison.partial_dates != nullptr) {
+            const uint32_t id = comparison.strings->ids[row];
+            if (id != kNullId && visit(comparison.partial_dates[id])) return true;
         }
-    }
-    return false;
+        if (comparison.list_partial_dates != nullptr) {
+            const StringListColumn& lists = *comparison.lists;
+            for (uint64_t k = lists.offsets[row]; k < lists.offsets[row + 1]; ++k) {
+                if (visit(comparison.list_partial_dates[lists.ids[k]])) return true;
+            }
+        }
+        return false;
+    };
+    return for_each_date(a, [&](uint32_t x) {
+        return for_each_date(
+            b, [&](uint32_t y) { return PartialDatesMatch(level.date_match, x, y); });
+    });
 }
 
 uint64_t ComparisonSet::SignatureBytes() const {
