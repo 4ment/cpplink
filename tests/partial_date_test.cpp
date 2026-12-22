@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // The partial_date level: dates of birth written DDMMYYYY with 00 for an unknown
-// day or month, one per record or a list of aliases per record. Each level reads
+// day or month, one per record, a list of aliases per record, or one date beside
+// a list of its aliases. Each level reads
 // one date of each record whole, so the parts of different aliases never combine
 // into a date neither record holds, and two partial dates are never a full match.
 
@@ -42,6 +43,13 @@ constexpr const char* kSchema = R"({
       {"type": "partial_date", "match": "typo"},
       {"type": "partial_date", "match": "compatible_month"},
       {"type": "partial_date", "match": "compatible_year"},
+      {"type": "else"}]},
+    {"name": "both", "columns": ["dob", "dobs"], "levels": [
+      {"type": "null"},
+      {"type": "partial_date", "match": "full"},
+      {"type": "partial_date", "match": "typo"},
+      {"type": "partial_date", "match": "compatible_month"},
+      {"type": "partial_date", "match": "compatible_year"},
       {"type": "else"}]}
   ]
 })";
@@ -54,10 +62,15 @@ constexpr uint8_t kYear = 4;
 constexpr uint8_t kElse = 5;
 
 // A store whose rows are the given lists of dates; the scalar column holds each
-// row's first date, or nothing for an empty list.
+// row's first date, or nothing for an empty list, unless the scalars are given,
+// where an empty string is a missing value.
 class Dates {
    public:
-    explicit Dates(const std::vector<std::vector<std::string>>& rows) {
+    explicit Dates(const std::vector<std::vector<std::string>>& rows)
+        : Dates(rows, FirstDates(rows)) {}
+
+    Dates(const std::vector<std::vector<std::string>>& rows,
+          const std::vector<std::string>& scalars) {
         std::string error;
         EXPECT_TRUE(cpplink::ParseSchema(kSchema, &schema_, &error)) << error;
         store_ = std::make_unique<cpplink::RecordStore>(schema_);
@@ -72,9 +85,8 @@ class Dates {
             cell.erase(std::unique(cell.begin(), cell.end()), cell.end());
             lists.ids.insert(lists.ids.end(), cell.begin(), cell.end());
             lists.offsets.push_back(lists.ids.size());
-            scalar.ids.push_back(rows[row].empty()
-                                     ? cpplink::kNullId
-                                     : scalar.dict.Intern(rows[row].front()));
+            scalar.ids.push_back(scalars[row].empty() ? cpplink::kNullId
+                                                      : scalar.dict.Intern(scalars[row]));
             store_->mutable_ids().Append("r" + std::to_string(row));
         }
         store_->set_num_records(rows.size());
@@ -90,9 +102,21 @@ class Dates {
     uint8_t Scalar(uint64_t a, uint64_t b) const {
         return comparisons_.EvaluateOne(1, a, b);
     }
+    // The date beside its aliases: the scalar column and the list column read
+    // together as one row's dates.
+    uint8_t Both(uint64_t a, uint64_t b) const {
+        return comparisons_.EvaluateOne(2, a, b);
+    }
     const cpplink::ComparisonSet& comparisons() const { return comparisons_; }
 
    private:
+    static std::vector<std::string> FirstDates(
+        const std::vector<std::vector<std::string>>& rows) {
+        std::vector<std::string> first;
+        for (const auto& row : rows) first.push_back(row.empty() ? "" : row.front());
+        return first;
+    }
+
     cpplink::Schema schema_;
     std::unique_ptr<cpplink::RecordStore> store_;
     cpplink::ComparisonSet comparisons_;
@@ -109,6 +133,7 @@ uint8_t Pair(const std::string& left, const std::string& right) {
     EXPECT_EQ(dates.List(1, 0), level) << left << " " << right;
     EXPECT_EQ(dates.Scalar(0, 1), level) << left << " " << right;
     EXPECT_EQ(dates.Scalar(1, 0), level) << left << " " << right;
+    EXPECT_EQ(dates.Both(0, 1), level) << left << " " << right;
     return level;
 }
 
@@ -166,6 +191,36 @@ TEST(PartialDate, BestAliasPairWinsAndAliasesNeverCombine) {
     EXPECT_EQ(dates.Scalar(0, 6), kNull);
 }
 
+TEST(PartialDate, ADateBesideItsAliasesReadsBoth) {
+    // The list holds the aliases only; the main date is the scalar.
+    Dates dates(
+        {
+            {"03021965"},              // 0: main 25111978
+            {},                        // 1: main 25111978, no aliases
+            {"25111978"},              // 2: no main, its alias is row 0's main
+            {"00001965"},              // 3: main 01011990
+            {"25021965", "01111978"},  // 4: main 12121912
+            {},                        // 5: nothing at all
+            {"25111979"},              // 6: main 03031933
+        },
+        {"25111978", "25111978", "", "01011990", "12121912", "", "03031933"});
+    ASSERT_TRUE(dates.bound()) << dates.error();
+    EXPECT_EQ(dates.Both(0, 1), kFull);  // main against main
+    EXPECT_EQ(dates.Both(1, 2), kFull);  // main against the other's alias
+    EXPECT_EQ(dates.Both(2, 1), kFull);
+    EXPECT_EQ(dates.Both(0, 3), kYear);  // alias against alias
+    EXPECT_EQ(dates.Both(1, 6), kTypo);  // main against a typo in an alias
+    // A row with aliases and no main date is not missing, and one with neither is.
+    EXPECT_NE(dates.Both(2, 3), kNull);
+    EXPECT_EQ(dates.Both(0, 5), kNull);
+    // Every part of 25111978 is held across row 4's main and aliases, never in
+    // one date, so nothing matches.
+    EXPECT_EQ(dates.Both(1, 4), kElse);
+    // The single columns see half of it each.
+    EXPECT_EQ(dates.Scalar(1, 2), kNull);
+    EXPECT_EQ(dates.List(1, 2), kNull);
+}
+
 TEST(PartialDate, ThePossibleTestIsThePredicate) {
     Dates dates({{"25111978", "00001965"},
                  {"00001978"},
@@ -176,7 +231,7 @@ TEST(PartialDate, ThePossibleTestIsThePredicate) {
     ASSERT_TRUE(dates.bound()) << dates.error();
     for (uint64_t a = 0; a < 6; ++a) {
         for (uint64_t b = 0; b < 6; ++b) {
-            for (size_t c = 0; c < 2; ++c) {
+            for (size_t c = 0; c < 3; ++c) {
                 const uint8_t level = dates.comparisons().EvaluateOne(c, a, b);
                 // Every level above the one that fired is impossible, and that
                 // one is possible: the bound is exact for this level type.
@@ -227,6 +282,7 @@ TEST(PartialDate, SchemaChecksTheMatchAndTheColumn) {
         {"type": "partial_date", "match": "full"}, {"type": "else"}]})"));
     EXPECT_FALSE(parse(R"({"columns": ["dob", "other"], "levels": [
         {"type": "partial_date", "match": "full"}, {"type": "else"}]})"));
+    EXPECT_NE(error.find("a string and a string_list"), std::string::npos) << error;
     EXPECT_TRUE(parse(R"({"columns": ["dob"], "levels": [
         {"type": "partial_date", "match": "compatible_month"}, {"type": "else"}]})"))
         << error;
@@ -240,7 +296,7 @@ TEST(PartialDate, SchemaWriterKeepsTheMatch) {
     const std::string written = cpplink::SchemaToJson(schema);
     cpplink::Schema reread;
     ASSERT_TRUE(cpplink::ParseSchema(written, &reread, &error)) << error << written;
-    ASSERT_EQ(reread.comparisons.size(), 2u);
+    ASSERT_EQ(reread.comparisons.size(), 3u);
     for (size_t l = 0; l < schema.comparisons[0].levels.size(); ++l) {
         EXPECT_EQ(reread.comparisons[0].levels[l].type,
                   schema.comparisons[0].levels[l].type);
