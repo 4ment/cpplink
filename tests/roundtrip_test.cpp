@@ -575,7 +575,8 @@ TEST_F(RoundTrip, WrongDeclaredTypeIsReportedByColumn) {
 
     cpplink::Schema schema;
     ASSERT_TRUE(cpplink::ParseSchema(
-        R"({"columns":[{"name":"latitude","type":"string"}]})", &schema, &error));
+        R"({"unique_id":"id","columns":[{"name":"latitude","type":"string"}]})", &schema,
+        &error));
     cpplink::RecordStore store(schema);
     EXPECT_FALSE(cpplink::LoadParquet(data_, schema, &store, nullptr, &error));
     EXPECT_NE(error.find("latitude"), std::string::npos);

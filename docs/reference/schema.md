@@ -26,9 +26,8 @@ The complete working example is
 "unique_id": "id"
 ```
 
-The parquet column holding a stable record identifier, used to resolve `--pair`, truth files,
-and cluster output. Optional: without it the row index is the id, but then `recall` and
-`cluster --truth` cannot resolve their pairs.
+The parquet column holding a stable record identifier, used to resolve `--pair`, truth files, predictions and cluster output.
+Required: every command that reads data refuses a schema without it, before any row is loaded.
 
 !!! warning
     The `unique_id` column **must not also appear in `columns`**. It is loaded into its own

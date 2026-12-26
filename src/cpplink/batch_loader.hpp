@@ -45,8 +45,8 @@ std::string ArrowTypeName(const ArrowSchema& field);
 
 // Which child of a batch each store column reads, by name. `children[i]` is the
 // child for `spec.columns[i]`, -1 for a derived column, which no input holds;
-// `id` is the child for `spec.unique_id`, -1 where the schema names none. Fails
-// naming the first column the batch lacks.
+// `id` is the child for `spec.unique_id`. Fails where the schema names no
+// `unique_id`, and otherwise naming the first column the batch lacks.
 struct BatchColumns {
     int id = -1;
     std::vector<int> children;

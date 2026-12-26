@@ -715,12 +715,16 @@ bool ResolveBatchColumns(const ArrowSchema& schema, const Schema& spec,
                          BatchColumns* columns, std::string* error) {
     columns->id = -1;
     columns->children.assign(spec.columns.size(), -1);
-    if (!spec.unique_id.empty()) {
-        columns->id = FieldIndex(schema, spec.unique_id);
-        if (columns->id < 0) {
-            *error = "unique_id column \"" + spec.unique_id + "\" is not in the input";
-            return false;
-        }
+    // Every output names a record by its id, so a store loaded without one would
+    // have nothing to write; refused here, at the one place every input is read.
+    if (spec.unique_id.empty()) {
+        *error = "the schema names no \"unique_id\"; set it to the record id column";
+        return false;
+    }
+    columns->id = FieldIndex(schema, spec.unique_id);
+    if (columns->id < 0) {
+        *error = "unique_id column \"" + spec.unique_id + "\" is not in the input";
+        return false;
     }
     // A derived column is not among them: it is computed from another column when
     // the store is finalized, and the input is not expected to hold it.
