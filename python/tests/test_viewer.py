@@ -361,3 +361,21 @@ def test_http_serves_the_page_and_the_api(viewer: Viewer) -> None:
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_page_never_parses_a_string_as_markup() -> None:
+    # The page builds every element with DOM calls, so a value the server
+    # sends is a text node or an attribute value and is never parsed; any of
+    # these would hand a string to the HTML parser again.
+    from cpplink_viewer.server import page_html
+
+    page = page_html()
+    for sink in (
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "createContextualFragment",
+        "DOMParser",
+    ):
+        assert sink not in page, sink
